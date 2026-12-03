@@ -535,7 +535,7 @@ fn emitHistoryButton(
     c_btn_bg: Color,
     c_btn_icon: Color,
 ) !void {
-    const alpha: u8 = if (available) 255 else 128;
+    const alpha: u8 = if (available) 255 else 64;
     const label: []const u8 = if (action == .undo) "Undo" else "Redo";
     try elements.append(allocator, .{ .button = .{
         .sprite_id = small_button_background_sprite_id,
@@ -1063,7 +1063,7 @@ test "buildGlobalTopBar: the unavailable history buttons draw whole at 50% opaci
 
     // A fresh history: undo unavailable, redo available. The disabled
     // state is the WHOLE button's opacity - the background button and the
-    // icon image both carry alpha 128, and no wash image element stacks
+    // icon image both carry alpha 64, and no wash image element stacks
     // on top (the old overlay treatment; the flip is redo's mirrored
     // glyph - asserted while we're here).
     {
@@ -1091,9 +1091,9 @@ test "buildGlobalTopBar: the unavailable history buttons draw whole at 50% opaci
             },
             else => {},
         };
-        try std.testing.expectEqual(@as(u8, 128), undo_button.?.alpha);
+        try std.testing.expectEqual(@as(u8, 64), undo_button.?.alpha);
         try std.testing.expectEqual(@as(u8, 255), redo_button.?.alpha);
-        try std.testing.expectEqual(@as(u8, 128), undo_icon.?.alpha);
+        try std.testing.expectEqual(@as(u8, 64), undo_icon.?.alpha);
         try std.testing.expectEqual(@as(u8, 255), redo_icon.?.alpha);
         try std.testing.expectEqual(@as(usize, 0), washes);
     }

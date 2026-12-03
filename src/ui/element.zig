@@ -801,7 +801,7 @@ pub const Button = struct {
     color: Color = default_tint,
     /// Tint alpha (0-255). Default fully opaque; an unavailable button
     /// draws its whole sprite (background + the icon image layered over
-    /// it, which carries its own matching alpha) at 128 for 50% - the
+    /// it, which carries its own matching alpha) at 64 for 25% - the
     /// disabled state IS the opacity, no wash overlay on top (the
     /// undo/redo pair at the history's end; see Image.alpha's twin doc).
     alpha: u8 = 255,
