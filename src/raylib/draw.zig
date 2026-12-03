@@ -399,7 +399,7 @@ pub fn drawUiElement(backend: *RaylibBackend, element: ui.UiElement, highlight_c
             // settings choice, or a hovered clickable).
             if (button.sprite_id) |sprite_id| {
                 const dest = referenceRectangle(button.screen_position, button.width, button.height);
-                drawSprite(backend, sprite_id, dest, null, button.color, 255, false);
+                drawSprite(backend, sprite_id, dest, null, button.color, button.alpha, false);
                 if (button.highlighted) drawHighlightOutline(backend, sprite_id, dest, highlight_color);
             } else if (button.highlighted) {
                 if (button.hit_arrow) |hit_arrow| {

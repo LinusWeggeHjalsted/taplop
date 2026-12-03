@@ -20,6 +20,7 @@ const text = ui_element.text;
 const FontMetrics = ui_element.FontMetrics;
 const UiElementList = ui_element.UiElementList;
 const Button = ui_element.Button;
+const Image = ui_element.Image;
 const screenRect = ui_element.screenRect;
 const rowWidth = ui_element.rowWidth;
 const Row = ui_element.Row;
@@ -396,8 +397,6 @@ pub fn buildGlobalTopBar(
     // Match the bottom-bar skip button: background = gradient[5], icon = gradient[1].
     const c_btn_bg = p[@min(@as(u32, 5), types.gradient_color_count - 1)];
     const c_btn_icon = p[@min(@as(u32, 1), types.gradient_color_count - 1)];
-    // The unavailable wash tint - the skill cooldown's overlay color.
-    const c_dim = active_theme.darkest;
 
     var row = Row.init(screen.position(), top_bar_height, ui_gap);
 
@@ -427,49 +426,32 @@ pub fn buildGlobalTopBar(
     // Undo button - same size, one `ui_gap` to the right of options. Same
     // layered background + icon treatment as the options button.
     const undo_cell = row.next(top_bar_slot_size);
-    try emitIconButton(
+    try emitHistoryButton(
         elements,
         allocator,
         undo_cell,
-        small_button_background_sprite_id,
-        "ui/icon_undo",
         .undo,
-        .{ .header = try spanRow(allocator, text("Undo")) },
+        false,
+        can_undo,
         c_btn_bg,
         c_btn_icon,
-        false,
-        null,
     );
-    if (!can_undo) try emitDimWash(elements, allocator, undo_cell, c_dim);
 
     // Redo button - mirrors the undo button; its glyph is the undo icon
     // flipped horizontally (Image.flip_horizontal - the render seam's
-    // negative-source-width trick). Emitted inline rather than through
-    // emitIconButton, which has no flip parameter (this is the only
-    // flipped icon button).
+    // negative-source-width trick; this is the only flipped icon
+    // button).
     const redo_cell = row.next(top_bar_slot_size);
-    try elements.append(allocator, .{ .button = .{
-        .sprite_id = small_button_background_sprite_id,
-        .screen_position = redo_cell.position(),
-        .width = redo_cell.width,
-        .height = redo_cell.height,
-        .action = .redo,
-        .color = c_btn_bg,
-        .tooltip = .{ .header = try spanRow(allocator, text("Redo")) },
-    } });
-    try elements.append(allocator, .{
-        .image = .{
-            .sprite_id = "ui/icon_undo",
-            .screen_position = redo_cell.position(),
-            .width = redo_cell.width,
-            .height = redo_cell.height,
-            .color = c_btn_icon,
-            .flip_horizontal = true,
-            // Sits on top of the background; let the button win the hit-test.
-            .blocks_input = false,
-        },
-    });
-    if (!can_redo) try emitDimWash(elements, allocator, redo_cell, c_dim);
+    try emitHistoryButton(
+        elements,
+        allocator,
+        redo_cell,
+        .redo,
+        true,
+        can_redo,
+        c_btn_bg,
+        c_btn_icon,
+    );
 
     // The map slot - same size, one `ui_gap` right of redo. In-game
     // (level + hub) it toggles the world-map overlay; on the hub editor
@@ -535,21 +517,49 @@ pub fn buildGlobalTopBar(
     }
 }
 
-/// The unavailable-state wash for a global-bar button: the button
-/// background sprite re-drawn on top at 50% alpha, tinted the theme's
-/// `darkest` - the same treatment a skill on cooldown gets (see
-/// emit.zig's skill slot). Non-blocking, so hover/click pass through to
-/// the button beneath (which no-ops exactly like the keybind).
-fn emitDimWash(elements: *UiElementList, allocator: std.mem.Allocator, cell: Rectangle, dim_color: Color) !void {
-    try elements.append(allocator, .{ .image = .{
+/// One undo/redo cell: the layered background button + icon image, drawn
+/// WHOLE at 50% opacity when unavailable (Button.alpha + the icon image's
+/// matching alpha) - the disabled state IS the opacity, no separate wash
+/// overlay on top. The icon is always the undo glyph, mirrored for redo
+/// (Image.flip_horizontal - the render seam's negative-source-width
+/// trick; this is the only flipped icon button). Stays clickable while
+/// dimmed: the click no-ops exactly like the keybind (the action arms,
+/// the handler refuses).
+fn emitHistoryButton(
+    elements: *UiElementList,
+    allocator: std.mem.Allocator,
+    cell: Rectangle,
+    action: types.Action,
+    flip_horizontal: bool,
+    available: bool,
+    c_btn_bg: Color,
+    c_btn_icon: Color,
+) !void {
+    const alpha: u8 = if (available) 255 else 128;
+    const label: []const u8 = if (action == .undo) "Undo" else "Redo";
+    try elements.append(allocator, .{ .button = .{
         .sprite_id = small_button_background_sprite_id,
         .screen_position = cell.position(),
         .width = cell.width,
         .height = cell.height,
-        .color = dim_color,
-        .alpha = 128,
-        .blocks_input = false,
+        .action = action,
+        .color = c_btn_bg,
+        .alpha = alpha,
+        .tooltip = .{ .header = try spanRow(allocator, text(label)) },
     } });
+    try elements.append(allocator, .{
+        .image = .{
+            .sprite_id = "ui/icon_undo",
+            .screen_position = cell.position(),
+            .width = cell.width,
+            .height = cell.height,
+            .color = c_btn_icon,
+            .alpha = alpha,
+            .flip_horizontal = flip_horizontal,
+            // Sits on top of the background; let the button win the hit-test.
+            .blocks_input = false,
+        },
+    });
 }
 
 /// The validation stats screen's session-side context - view() builds this
@@ -1029,6 +1039,74 @@ test "buildGlobalTopBar: the map slot - world map in-game, campaign-map return o
             .button => |b| {
                 try std.testing.expect(b.action != .close_hub_editor);
                 try std.testing.expect(b.action != .toggle_world_map);
+            },
+            else => {},
+        };
+    }
+}
+
+test "buildGlobalTopBar: the unavailable history buttons draw whole at 50% opacity" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const metrics = FontMetrics{ .base_size = 100, .advances = @as([95]i32, @splat(50)) };
+    const screen = Rectangle{ .x = 0, .y = 0, .width = 3840, .height = 2160 };
+    const black: Color = .{ .r = 0, .g = 0, .b = 0 };
+    const test_theme: types.ActiveColorTheme = .{
+        .lightest = .{ .r = 1, .g = 1, .b = 1 },
+        .darkest = black,
+        .world_gradient = .{ .colors = @splat(black) },
+        .enemy_gradient = .{ .colors = @splat(black) },
+        .player_gradient = .{ .colors = @splat(black) },
+    };
+
+    // A fresh history: undo unavailable, redo available. The disabled
+    // state is the WHOLE button's opacity - the background button and the
+    // icon image both carry alpha 128, and no wash image element stacks
+    // on top (the old overlay treatment; the flip is redo's mirrored
+    // glyph - asserted while we're here).
+    {
+        var elements: UiElementList = .empty;
+        defer elements.deinit(allocator);
+        try buildGlobalTopBar(&elements, allocator, metrics, screen, test_theme, false, true, false, .none);
+        var undo_button: ?Button = null;
+        var redo_button: ?Button = null;
+        var undo_icon: ?Image = null;
+        var redo_icon: ?Image = null;
+        var washes: usize = 0;
+        for (elements.items) |element| switch (element) {
+            .button => |b| switch (b.action) {
+                .undo => undo_button = b,
+                .redo => redo_button = b,
+                else => {},
+            },
+            .image => |image| {
+                if (std.mem.eql(u8, image.sprite_id, "ui/icon_undo")) {
+                    if (image.flip_horizontal) redo_icon = image else undo_icon = image;
+                }
+                // The old wash re-drew the button background on top at
+                // 128 alpha - the new treatment has no such element.
+                if (std.mem.eql(u8, image.sprite_id, small_button_background_sprite_id) and image.alpha == 128) washes += 1;
+            },
+            else => {},
+        };
+        try std.testing.expectEqual(@as(u8, 128), undo_button.?.alpha);
+        try std.testing.expectEqual(@as(u8, 255), redo_button.?.alpha);
+        try std.testing.expectEqual(@as(u8, 128), undo_icon.?.alpha);
+        try std.testing.expectEqual(@as(u8, 255), redo_icon.?.alpha);
+        try std.testing.expectEqual(@as(usize, 0), washes);
+    }
+
+    // A history with both ends live: both buttons fully opaque.
+    {
+        var elements: UiElementList = .empty;
+        defer elements.deinit(allocator);
+        try buildGlobalTopBar(&elements, allocator, metrics, screen, test_theme, true, true, false, .none);
+        for (elements.items) |element| switch (element) {
+            .button => |b| switch (b.action) {
+                .undo, .redo => try std.testing.expectEqual(@as(u8, 255), b.alpha),
+                else => {},
             },
             else => {},
         };

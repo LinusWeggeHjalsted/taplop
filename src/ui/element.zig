@@ -799,6 +799,12 @@ pub const Button = struct {
     width: i32 = slot_size,
     height: i32 = slot_size,
     color: Color = default_tint,
+    /// Tint alpha (0-255). Default fully opaque; an unavailable button
+    /// draws its whole sprite (background + the icon image layered over
+    /// it, which carries its own matching alpha) at 128 for 50% - the
+    /// disabled state IS the opacity, no wash overlay on top (the
+    /// undo/redo pair at the history's end; see Image.alpha's twin doc).
+    alpha: u8 = 255,
     action: Action,
     /// Renderer draws a programmatic edge highlight around the sprite's
     /// opaque pixels when set (e.g. selected panel button).
