@@ -1225,18 +1225,6 @@ pub fn planEditorReplaceSelectionActions(
     );
 }
 
-/// Select-tool marquee planner: ADD every selectable thing inside the
-/// inclusive rectangle spanned by the two corner tiles (order-
-/// independent), skipping entries already in the selection (an add,
-/// never a remove - the plain click toggles). Region membership: level
-/// tiles / entity / item placements by position; a decoration when ANY
-/// of its footprint tiles is inside (matching the click hit-testing - if
-/// you can click it, you can marquee it); the '!' / '=' singletons by
-/// their tile. Deterministic order - tiles, entities, items, decorations,
-/// singletons, each in stored order - and the list is REVERSED before
-/// returning (the event stack is LIFO) so the entries process + land in
-/// the log in plan order. An empty plan (nothing in the region, or
-/// everything already selected) means no player action fires.
 /// Select-tool Delete-key planner: fan the selection out into the per-entry
 /// delete events (the same machinery the right-click delete composes). The
 /// '!' / '=' entries are NEVER deletable (skipped) and the tiles under them
@@ -1757,10 +1745,12 @@ fn appendPlacementDeletesDescending(
 /// never a remove - the plain click toggles). Region membership: level
 /// tiles / entity / item placements by position; a decoration when ANY
 /// of its footprint tiles is inside (matching the click hit-testing - if
-/// you can click it, you can marquee it); the '!' / '=' singletons by
+/// you can click it, you can marquee it); the hub-only kinds (NPC and
+/// exit placements) by position - empty lists in mission levels, so
+/// mission plans never carry them; the '!' / '=' singletons by
 /// their tile. Deterministic order - tiles, entities, items, decorations,
-/// singletons, each in stored order - and the list is REVERSED before
-/// returning (the LIFO order contract) so the entries process + land in
+/// npcs, exit markers, singletons, each in stored order - and the list
+/// is REVERSED before returning (the LIFO order contract) so the entries
 /// the log in plan order. An empty result (nothing in the region, or
 /// everything already selected) means no player action fires.
 ///
@@ -1815,6 +1805,20 @@ fn planGridRegionSelect(
             }
         }
     }
+    for (level.npc_placements, 0..) |placement, placement_index| {
+        if (placement.position.x >= min_x and placement.position.x <= max_x and
+            placement.position.y >= min_y and placement.position.y <= max_y)
+        {
+            appendSelectEntryIfNew(&entries, selection, .{ .npc_placement = @intCast(placement_index) }, allocator);
+        }
+    }
+    for (level.exit_placements, 0..) |placement, placement_index| {
+        if (placement.position.x >= min_x and placement.position.x <= max_x and
+            placement.position.y >= min_y and placement.position.y <= max_y)
+        {
+            appendSelectEntryIfNew(&entries, selection, .{ .exit_placement = @intCast(placement_index) }, allocator);
+        }
+    }
     if (level.player_start.x >= min_x and level.player_start.x <= max_x and
         level.player_start.y >= min_y and level.player_start.y <= max_y)
     {
@@ -1863,9 +1867,9 @@ fn selectEntriesToEditorEvents(
 }
 
 /// Plan the ctrl+A select-all: one `editor_select` per selectable thing
-/// in the ACTIVE level (every tile, entity / item / decoration placement,
-/// the '!' / '='), skipping entries already in the selection - the
-/// marquee's membership rule with no region bound. The adds share the
+/// in the ACTIVE level (every tile, entity / item / decoration / NPC /
+/// exit-marker placement, the '!' / '='), skipping entries already in
+/// the selection - the marquee's membership rule with no region bound. The adds share the
 /// action's idle point, so one undo step reverts the whole batch.
 fn planGridSelectAll(
     level: *const types.EditorLevel,
@@ -1897,6 +1901,22 @@ fn planGridSelectAll(
             &entries,
             selection,
             .{ .decoration_placement = @intCast(placement_index) },
+            allocator,
+        );
+    }
+    for (level.npc_placements, 0..) |_, placement_index| {
+        appendSelectEntryIfNew(
+            &entries,
+            selection,
+            .{ .npc_placement = @intCast(placement_index) },
+            allocator,
+        );
+    }
+    for (level.exit_placements, 0..) |_, placement_index| {
+        appendSelectEntryIfNew(
+            &entries,
+            selection,
+            .{ .exit_placement = @intCast(placement_index) },
             allocator,
         );
     }

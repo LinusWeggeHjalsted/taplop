@@ -13,6 +13,8 @@ const state = @import("state.zig");
 const parser = @import("parser.zig");
 const event_handlers = @import("event_handlers.zig");
 const event_push = @import("event_push.zig");
+const functions = @import("functions.zig");
+const planning = @import("editor/planning.zig");
 const test_harness = @import("test_harness.zig");
 
 const Harness = test_harness.Harness;
@@ -2326,6 +2328,106 @@ test "hub editor events: the NPC placement, the exit-marker upsert + delete over
     );
     runToIdle(&history);
     try testing.expect(history.current_state.hub_editor.?.active_tool == .select);
+}
+
+test "hub editor events: the marquee grabs the NPCs and exit markers; the move takes them along" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+
+    // A hub strip with an NPC and a mission start marker riding it - the
+    // marquee must grab BOTH hub-only kinds with the ground (the plain
+    // click always did; the region planner once skipped them, which left
+    // the markers stranded on tile-less ground when the region moved).
+    const tiles = [_]types.Vector2{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 2, .y = 0 } };
+    const npc_placements = [_]types.NPC{.{ .npc_type = .dream_guide, .position = .{ .x = 1, .y = 0 } }};
+    const exit_placements = [_]types.ExitPlacement{.{ .mission = 5, .position = .{ .x = 2, .y = 0 } }};
+    var history = harness.newHistory(.{
+        .screen = .hub_editor,
+        .event_stack = &.{},
+        .player_data = .{},
+        .camera = null,
+        .editor = null,
+        .campaign_editor = .{
+            .campaign_name = "Drill",
+            .start_hub = 0,
+            .hubs = &.{.{
+                .handle = 0,
+                .name = "Alpha",
+                .position = .{ .x = 0, .y = 0 },
+                .grid = .{
+                    .level_tiles = &tiles,
+                    .player_start = .{ .x = 0, .y = 0 },
+                    .npc_placements = &npc_placements,
+                    .exit_placements = &exit_placements,
+                },
+            }},
+            .missions = &.{.{ .handle = 5, .name = "One", .start = 0, .destination = 0 }},
+            .next_handle = 6,
+        },
+        .hub_editor = .{ .hub = 0, .active_tool = .select },
+        .replay_viewer = null,
+        .campaign = null,
+        .mission = null,
+        .level = null,
+        .hub = null,
+    });
+    runToIdle(&history);
+
+    // The marquee over the whole strip: the selection carries the NPC and
+    // the exit marker with the tiles and the '!' singleton.
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .player_select_hub_region = .{
+            .start_position = .{ .x = 0, .y = 0 },
+            .end_position = .{ .x = 2, .y = 0 },
+        } },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    {
+        const selection = history.current_state.hub_editor.?.selection;
+        try testing.expectEqual(@as(usize, 6), selection.len);
+        try testing.expect(planning.selectionContains(selection, .{ .npc_placement = 0 }));
+        try testing.expect(planning.selectionContains(selection, .{ .exit_placement = 0 }));
+    }
+
+    // Move the region down one tile: the NPC, the marker, and their
+    // ground travel together - nothing is left standing on tile-less
+    // ground.
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .player_move_hub_selection = .{ .delta = .{ .x = 0, .y = 1 } } },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    {
+        const grid = history.current_state.campaign_editor.?.hubs[0].grid;
+        try testing.expectEqual(types.Vector2{ .x = 1, .y = 1 }, grid.npc_placements[0].position);
+        try testing.expectEqual(types.Vector2{ .x = 2, .y = 1 }, grid.exit_placements[0].position);
+        for ([_]types.Vector2{ .{ .x = 0, .y = 1 }, .{ .x = 1, .y = 1 }, .{ .x = 2, .y = 1 } }) |tile| {
+            try testing.expect(functions.tileListContains(grid.level_tiles, tile));
+        }
+        for ([_]types.Vector2{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 2, .y = 0 } }) |gone| {
+            try testing.expect(!functions.tileListContains(grid.level_tiles, gone));
+        }
+        try testing.expectEqual(@as(usize, 0), history.current_state.hub_editor.?.selection.len);
+    }
+
+    // ctrl+A (the marquee's membership rule with no region bound) grabs
+    // the hub-only kinds too.
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .player_select_hub_all = {} },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    {
+        const selection = history.current_state.hub_editor.?.selection;
+        try testing.expect(planning.selectionContains(selection, .{ .npc_placement = 0 }));
+        try testing.expect(planning.selectionContains(selection, .{ .exit_placement = 0 }));
+        try testing.expectEqual(@as(usize, 6), selection.len);
+    }
 }
 
 test "hub editor events: the decoration-type delete cascade + the granular edits over the campaign palette" {
