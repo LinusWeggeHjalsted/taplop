@@ -77,11 +77,17 @@ pub fn buildLoadSavePanel(
     const content_x = screen.x + load_save_padding;
     const content_width = screen.width - 2 * load_save_padding;
 
-    // Header.
+    // Header, centered horizontally near the top (the credits/settings
+    // convention - the global top bar is the always-on-top layer and its
+    // buttons own the top-left corner, which obscured the old
+    // left-aligned title).
+    const header_text = "Load Save";
+    const header_width = font_metrics.measureSpanWidth(text(header_text), load_save_header_font_size);
+    const header_x = content_x + @divTrunc(content_width - header_width, 2);
     const header_y = screen.y + load_save_padding;
     try elements.append(allocator, .{ .text_label = .{
-        .text = "Load Save",
-        .screen_position = .{ .x = content_x, .y = header_y },
+        .text = header_text,
+        .screen_position = .{ .x = header_x, .y = header_y },
         .font_size = load_save_header_font_size,
         .blocks_input = false,
     } });
@@ -1014,6 +1020,40 @@ test "buildLoadSavePanel: empty list shows placeholder, Back always emitted" {
     };
     try std.testing.expect(found_placeholder);
     try std.testing.expect(found_back);
+}
+
+test "buildLoadSavePanel: the header is centered, clear of the top bar's buttons" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const metrics = FontMetrics{ .base_size = 100, .advances = @as([95]i32, @splat(50)) };
+    const screen = Rectangle{ .x = 0, .y = 0, .width = 3840, .height = 2160 };
+
+    var scroll: i32 = 0;
+    var elements: UiElementList = .empty;
+    try buildLoadSavePanel(&elements, allocator, metrics, screen, &.{}, &scroll, .{ .r = 50, .g = 50, .b = 50 });
+
+    // The header centers horizontally (the credits/settings convention):
+    // the global top bar is the always-on-top layer and its left-corner
+    // buttons sat on the old left-aligned title. The expectation is
+    // derived from the same measure call the builder uses.
+    var header: ?ui_element.TextLabel = null;
+    for (elements.items) |element| switch (element) {
+        .text_label => |label| if (std.mem.eql(u8, label.text, "Load Save")) {
+            header = label;
+        },
+        else => {},
+    };
+    const label = header orelse return error.TestUnexpectedResult;
+    const header_width = metrics.measureSpanWidth(text("Load Save"), load_save_header_font_size);
+    const content_x = screen.x + load_save_padding;
+    const content_width = screen.width - 2 * load_save_padding;
+    try std.testing.expectEqual(
+        content_x + @divTrunc(content_width - header_width, 2),
+        label.screen_position.x,
+    );
+    try std.testing.expectEqual(screen.y + load_save_padding, label.screen_position.y);
 }
 
 test "buildEditorBrowser: tabs, rows carry payloads + actions, window + clamp" {
