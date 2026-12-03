@@ -19,3 +19,9 @@ if [[ "${1:-}" == "--open" ]]; then
 else
     cat art_report.md
 fi
+#
+# Each row also carries a size annotation: the resolved art's actual pixel
+# dims (shipped/shadowed), or the expected authoring size for a MISSING id
+# (the canvas number) - machine-derived from the consuming constants where
+# they exist, with a stdout warning when a hand-maintained expected-size
+# entry outlives its id (the art shipped - delete the entry).

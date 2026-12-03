@@ -1,7 +1,9 @@
 //! Art asset overview generator - a build tool, never part of the game.
 //! `zig build art-report` (wrapped by scripts/art_report.sh) enumerates every
 //! sprite id the game can consume and writes art_report.md at the project
-//! root: per-id status (shipped / shadowed / MISSING-draws-magenta) plus
+//! root: per-id status (shipped / shadowed / MISSING-draws-magenta) plus a
+//! size annotation (the resolved art's actual pixel dims, or the expected
+//! authoring size for a MISSING id - the artist's canvas number) plus
 //! the shipped sprites no shipped content references - entity/decoration
 //! sprites are editor palette stock BY DESIGN (every shipped sprite is
 //! player-placeable), so unreferenced is not unused. Three machine-walked
@@ -190,17 +192,55 @@ pub fn main() !void {
         try report.print(allocator, "- {s}\n", .{note});
     }
 
+    // The authoring-size conventions (the size annotations' context):
+    // the fixed specs the engine enforces on custom art + the icon
+    // families' settled conventions, all formatted from the consuming
+    // constants so the numbers cannot drift from the code.
+    try report.print(allocator,
+        \\
+        \\## Authoring size conventions
+        \\
+        \\Sprite art scales to its destination rect at draw time, so a clean
+        \\multiple of the listed size stays crisp. The per-id rows below
+        \\carry each id's actual dims (shipped / shadowed) or its expected
+        \\authoring size (missing - the canvas number).
+        \\
+        \\- `entities/` + `weapons/` + `npcs/`: exactly {d}x{d} - the fixed
+        \\  entity sprite frame (`types.entity_sprite_frame_*`); custom art
+        \\  that misses it draws magenta (the render-side dims gate).
+        \\- `decorations/`: whole multiples of {d} in both axes (the sprite
+        \\  grid tile, `types.sprite_grid_tile_pixels`); each type's dims are
+        \\  authored as `pixel_dims` in `data/decorations.txt`.
+        \\- `skills/`: {d}x{d} (the bottom bar's skill slot); `items/` +
+        \\  `effects/` follow the shipped 128x128 icon convention.
+        \\- `world/flag`: a strip of {d} frames at {d}x{d} each;
+        \\  `world/flag_pole`: {d}x{d} (`types.flag_frame_*`).
+        \\
+    , .{
+        types.entity_sprite_frame_width,
+        types.entity_sprite_frame_height,
+        types.sprite_grid_tile_pixels,
+        ui.slot_size,
+        ui.slot_size,
+        types.flag_banner_frame_count,
+        types.flag_frame_width,
+        types.flag_frame_height,
+        types.flag_frame_width,
+        types.flag_frame_height,
+    });
+
     // The shopping list first: every MISSING id across all namespaces.
     try report.print(allocator, "\n## MISSING - the shopping list\n\n", .{});
     var missing_count: usize = 0;
     for (sprite_namespaces) |namespace| {
         for (consumedIdsIn(&consumed, allocator, namespace)) |entry| {
-            const status = assetStatus(io, cwd, persistent_dir, entry.id);
+            const status = assetStatus(io, cwd, persistent_dir, allocator, entry.id);
             if (status.shipped == null and status.shadowed == null) {
                 counts.missing += 1;
                 missing_count += 1;
-                try report.print(allocator, "- `assets/{s}.png` - {s} **[MISSING (draws magenta)]**\n", .{
-                    entry.id, entry.description,
+                const size_text = try sizeAnnotation(allocator, entry.id, status);
+                try report.print(allocator, "- `assets/{s}.png` - {s} **[MISSING (draws magenta)]** - {s}\n", .{
+                    entry.id, entry.description, size_text,
                 });
             }
         }
@@ -250,6 +290,16 @@ pub fn main() !void {
         try report.print(allocator, "- (every shipped sprite is referenced by shipped content)\n", .{});
     }
 
+    // Stale size-note check (the manual_notes retirement posture,
+    // machine-checked): an entry whose id has shipped or shadowed art has
+    // nothing left to tell the artist - delete it.
+    for (expected_size_notes) |note| {
+        const status = assetStatus(io, cwd, persistent_dir, allocator, note.id);
+        if (status.shipped != null or status.shadowed != null) {
+            std.debug.print("stale size note (art shipped - delete the entry): {s}\n", .{note.id});
+        }
+    }
+
     counts.orphaned = orphan_count;
     try cwd.writeFile(io, .{
         .sub_path = "art_report.md",
@@ -259,6 +309,113 @@ pub fn main() !void {
         "art_report.md written: {d} shipped, {d} shadowed, {d} missing, {d} unreferenced (editor palette stock)\n",
         .{ counts.shipped, counts.shadowed, counts.missing, counts.orphaned },
     );
+}
+
+/// Expected authoring size for a MISSING id whose size is not kind-
+/// derivable - the ui/world icon families, drawn scaled to their
+/// destination rects (no engine spec exists for them). `width`/`height`
+/// reference the consuming code constants (via ui's re-exports), so a
+/// constant change updates the report; `source` names the constant for
+/// the reader's check. Each entry retires when its id ships - the tool
+/// warns on stdout when one lingers (the manual_notes retirement posture,
+/// made machine-checked).
+const ExpectedSizeNote = struct {
+    id: []const u8,
+    width: i32,
+    height: i32,
+    source: []const u8,
+};
+
+const expected_size_notes = [_]ExpectedSizeNote{
+    .{ .id = "ui/close_button", .width = ui.close_button_size, .height = ui.close_button_size, .source = "close_button_size (drawn at the middle-panel header height)" },
+    .{ .id = "ui/icon_playtest", .width = ui.top_bar_slot_size, .height = ui.top_bar_slot_size, .source = "top_bar_slot_size (the editor's primary-action cell)" },
+    .{ .id = "ui/icon_swap", .width = ui.swap_button_size, .height = ui.swap_button_size, .source = "swap_button_size (the bottom-bar swap button)" },
+    .{ .id = "ui/icon_validate", .width = ui.top_bar_slot_size, .height = ui.top_bar_slot_size, .source = "top_bar_slot_size (the editor's primary-action cell)" },
+    .{ .id = "ui/icon_world_map", .width = ui.top_bar_slot_size, .height = ui.top_bar_slot_size, .source = "top_bar_slot_size (the top-bar map slot)" },
+    .{ .id = "ui/momentum", .width = ui.small_icon_size, .height = ui.small_icon_size, .source = "small_icon_size (the bottom-bar indicator strip)" },
+    .{ .id = "world/hub_icon", .width = ui.hub_icon_size, .height = ui.hub_icon_size, .source = "hub_icon_size (the world-map hub marker)" },
+};
+
+/// The expected authoring size for a MISSING id: the hand table first
+/// (the ui/world icons), then the kind specs the engine itself enforces
+/// or the icon families' settled conventions - machine-derived from the
+/// consuming constants. Null when nothing knows (the row says so).
+fn expectedSizeText(
+    allocator: std.mem.Allocator,
+    id: []const u8,
+) !?[]const u8 {
+    for (expected_size_notes) |note| {
+        if (std.mem.eql(u8, note.id, id)) {
+            return try std.fmt.allocPrint(allocator, "expected {d}x{d} - {s}", .{ note.width, note.height, note.source });
+        }
+    }
+    const namespace = idNamespace(id) orelse return null;
+    if (std.mem.eql(u8, namespace, "entities") or
+        std.mem.eql(u8, namespace, "weapons") or
+        std.mem.eql(u8, namespace, "npcs"))
+    {
+        return try std.fmt.allocPrint(
+            allocator,
+            "expected exactly {d}x{d} - the fixed entity sprite frame (types.entity_sprite_frame_*; custom art that misses it draws magenta)",
+            .{ types.entity_sprite_frame_width, types.entity_sprite_frame_height },
+        );
+    }
+    if (std.mem.eql(u8, namespace, "decorations")) {
+        return try std.fmt.allocPrint(
+            allocator,
+            "expected a whole multiple of {d} in both axes - the sprite grid tile (types.sprite_grid_tile_pixels); the type's dims are authored as pixel_dims in data/decorations.txt",
+            .{types.sprite_grid_tile_pixels},
+        );
+    }
+    if (std.mem.eql(u8, namespace, "skills")) {
+        return try std.fmt.allocPrint(
+            allocator,
+            "expected {d}x{d} - the bottom bar's skill slot (ui.slot_size)",
+            .{ ui.slot_size, ui.slot_size },
+        );
+    }
+    return null;
+}
+
+/// The row's size annotation: the resolved art's actual pixel dims, or
+/// (when MISSING) the expected authoring size - the canvas number the
+/// artist draws at.
+fn sizeAnnotation(
+    allocator: std.mem.Allocator,
+    id: []const u8,
+    status: AssetStatus,
+) ![]const u8 {
+    if (status.shipped_dims) |dims| {
+        return try std.fmt.allocPrint(allocator, "{d}x{d}", .{ dims.x, dims.y });
+    }
+    if (status.shadowed_dims) |dims| {
+        return try std.fmt.allocPrint(allocator, "{d}x{d} (the shadow copy)", .{ dims.x, dims.y });
+    }
+    if (try expectedSizeText(allocator, id)) |expected| return expected;
+    return "(no recorded size - see the id's draw sites)";
+}
+
+/// A PNG's pixel dims from its IHDR (big-endian width/height at byte
+/// offset 16/20), or null when unreadable or not a PNG (the report
+/// degrades, never crashes). The tool-side twin of loaders' file-private
+/// parsePngDimensions - kept local so the tool imports only the surfaces
+/// it already reads.
+fn pngDims(
+    io: std.Io,
+    dir: std.Io.Dir,
+    allocator: std.mem.Allocator,
+    path: []const u8,
+) ?types.Vector2 {
+    const bytes = dir.readFileAlloc(io, path, allocator, .limited(16 * 1024 * 1024)) catch return null;
+    defer allocator.free(bytes);
+    if (bytes.len < 24) return null;
+    const signature = [_]u8{ 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+    if (!std.mem.eql(u8, bytes[0..8], &signature)) return null;
+    if (!std.mem.eql(u8, bytes[12..16], "IHDR")) return null;
+    return .{
+        .x = @intCast(std.mem.readInt(u32, bytes[16..20], .big)),
+        .y = @intCast(std.mem.readInt(u32, bytes[20..24], .big)),
+    };
 }
 
 /// Add a consumed id unless it is already in the table (first add wins -
@@ -276,7 +433,8 @@ fn addConsumed(
     });
 }
 
-/// Append one asset row with its resolved status, bumping the counters.
+/// Append one asset row with its resolved status + size annotation,
+/// bumping the counters.
 fn reportAsset(
     allocator: std.mem.Allocator,
     report: *std.ArrayList(u8),
@@ -286,7 +444,7 @@ fn reportAsset(
     entry: ConsumedEntry,
     counts: *ReportCounts,
 ) !void {
-    const status = assetStatus(io, cwd, persistent_dir, entry.id);
+    const status = assetStatus(io, cwd, persistent_dir, allocator, entry.id);
     const status_text: []const u8 = if (status.shipped != null and status.shadowed != null)
         "shipped + shadowed - shadow wins"
     else if (status.shipped != null)
@@ -297,32 +455,43 @@ fn reportAsset(
         "MISSING (draws magenta)";
     if (status.shipped != null) counts.shipped += 1;
     if (status.shadowed != null) counts.shadowed += 1;
-    try report.print(allocator, "- `assets/{s}.png` - {s} **[{s}]**\n", .{
-        entry.id, entry.description, status_text,
+    const size_text = try sizeAnnotation(allocator, entry.id, status);
+    try report.print(allocator, "- `assets/{s}.png` - {s} **[{s}]** - {s}\n", .{
+        entry.id, entry.description, status_text, size_text,
     });
 }
 
 /// Whether `assets/<id>.png` exists in the shipped tree and/or the
-/// persistent-dir shadow (which mirrors the full project-relative path).
+/// persistent-dir shadow (which mirrors the full project-relative path),
+/// with the pixel dims of each resolved copy.
 const AssetStatus = struct {
     shipped: ?void,
     shadowed: ?void,
+    shipped_dims: ?types.Vector2,
+    shadowed_dims: ?types.Vector2,
 };
 
 fn assetStatus(
     io: std.Io,
     cwd: std.Io.Dir,
     persistent_dir: ?std.Io.Dir,
+    allocator: std.mem.Allocator,
     id: []const u8,
 ) AssetStatus {
     var buffer: [512]u8 = undefined;
     const shipped_path = std.fmt.bufPrint(&buffer, "assets/{s}.png", .{id}) catch unreachable;
     const shipped: ?void = if (isFile(io, cwd, shipped_path)) {} else null;
+    const shipped_dims: ?types.Vector2 = if (shipped != null)
+        pngDims(io, cwd, allocator, shipped_path)
+    else
+        null;
     var shadowed: ?void = null;
+    var shadowed_dims: ?types.Vector2 = null;
     if (persistent_dir) |dir| {
         if (isFile(io, dir, shipped_path)) shadowed = {};
+        if (shadowed != null) shadowed_dims = pngDims(io, dir, allocator, shipped_path);
     }
-    return .{ .shipped = shipped, .shadowed = shadowed };
+    return .{ .shipped = shipped, .shadowed = shadowed, .shipped_dims = shipped_dims, .shadowed_dims = shadowed_dims };
 }
 
 fn isFile(io: std.Io, dir: std.Io.Dir, path: []const u8) bool {
