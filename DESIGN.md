@@ -4512,6 +4512,24 @@ the sections above; this section is the hand-off's own wiring).
   editor's two return paths). The context is a field on the Editor
   payload (the campaign's dir + the mission handle), so any plain
   open that replaces the payload drops it naturally.
+- **The return owns the run too** (the mid-run close): the same
+  button + menu entry live during the hand-off's RUNS (a
+  playtest/validation level screen), and mid-run the close is an
+  ABANDON-AND-RETURN - the run's teardown runs inline in the
+  close_mission_editor handler (the session's real player data
+  restored before the scope swap drops the editor payload carrying
+  the backup; a queued end_validation/end_playtest would be eaten by
+  its own transitionScreen, the stack-clearing rule), so the one
+  recorded event owns the whole transform and one undo resumes the
+  run. The run is discard-semantics by design, so nothing persistent
+  is lost. The in-game world-map overlay is UNREACHABLE during ANY
+  editor run (a run's gameplay context has no campaign - the empty
+  map once exposed the campaign picker + travel mid-run, and a stray
+  hub click aborted the run via the exit guard): `surfaceToggleLegal`
+  + the input gate + the view's render belts all exclude runs, the
+  surface-screen census pins it, and a STANDALONE run (no campaign
+  context) gets no map slot at all - only the hand-off's runs carry
+  the return.
 - **Foreign-open clears the campaign**: opening other content from
   the editor browser while campaign context is active clears
   campaign_editor in the same open. The browser's mission list scans

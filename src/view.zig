@@ -928,10 +928,13 @@ pub fn view(
             // lists live on SessionState (scanned when the browser opens -
             // the editor browser's acquisition pattern; view stays
             // file-free). Screen-belted like the load-save browser: its
-            // only opener is the world map (level/hub-reachable), so
-            // state that somehow holds it elsewhere renders nothing (the
-            // surface-screen census pins this).
-            .campaign_browser => if (current_state.screen == .level or current_state.screen == .hub) {
+            // only opener is the world map (level/hub-reachable, never
+            // during an editor run), so state that somehow holds it
+            // elsewhere renders nothing (the surface-screen census pins
+            // this).
+            .campaign_browser => if ((current_state.screen == .level and
+                current_state.editor == null) or current_state.screen == .hub)
+            {
                 ui.buildCampaignBrowser(
                     &ui_elements,
                     frame_allocator,
@@ -944,12 +947,16 @@ pub fn view(
                     button_color,
                 ) catch @panic("failed to build campaign browser");
             },
-            // The binding contexts gate the toggle to level + hub screens,
-            // so the campaign is in scope whenever the map can be open; a
-            // null campaign renders the empty surface only (background +
-            // hubs + bezier edges, dim-undiscovered - see DESIGN →
-            // Campaigns & the Campaign Editor → The map surface).
-            .world_map => {
+            // The binding contexts gate the toggle to level + hub screens
+            // (and the input arm excludes editor runs - a run's level
+            // screen has no campaign in scope), so the campaign is in
+            // scope whenever the map can be open; a null campaign renders
+            // the empty surface only (background + hubs + bezier edges,
+            // dim-undiscovered - see DESIGN → Campaigns & the Campaign
+            // Editor → The map surface). Belted like the campaign
+            // browser: an editor run never opens the map, so state that
+            // somehow holds it mid-run renders nothing.
+            .world_map => if (!(current_state.screen == .level and current_state.editor != null)) {
                 ui.buildWorldMap(
                     &ui_elements,
                     frame_allocator,
@@ -1056,10 +1063,28 @@ pub fn view(
     // primary-actions rows (Test/Validate on the mission editor, Validate
     // on the campaign editor), the screens with UI already occupying that
     // corner. See DESIGN → UI Framework (global top bar).
-    // The map slot: the world-map overlay in-game, the hub editor
-    // drill-in's campaign-map return on that screen.
+    // The map slot: the world-map overlay in-game, the drill-ins'
+    // campaign-map returns on the editor surfaces (the hub editor + the
+    // mission editor hand-off + a hand-off run's level screen).
     const map_slot: ui.TopBarMapSlot = switch (current_state.screen) {
-        .level, .hub => .world_map,
+        // In-game (level + hub) the map slot toggles the world-map
+        // overlay - EXCEPT during an editor run (a .level screen with an
+        // editor session): the run's gameplay context has no campaign,
+        // so the overlay has nothing to show and its travel/pick
+        // machinery must not fire mid-run (the mid-run map once opened
+        // an empty map whose campaign picker + travel could abort the
+        // run from under the player). A hand-off run (campaign context
+        // on the editor payload) gets the campaign-map return instead -
+        // the same destination as the editor screen's return button;
+        // a standalone run gets no slot at all.
+        .level => if (current_state.editor) |editor|
+            (if (editor.campaign_mission != null)
+                .campaign_map_mission_run
+            else
+                .none)
+        else
+            .world_map,
+        .hub => .world_map,
         .hub_editor => .campaign_map,
         // The mission editor's campaign-context hand-off: the return
         // button shows only while the payload carries a campaign mission
@@ -6982,7 +7007,10 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
 
     const ScreenState = struct { screen: state_mod.Screen, game_state: GameState };
     const screen_count = @typeInfo(state_mod.Screen).@"enum".field_names.len;
-    var screen_states: [screen_count]ScreenState = undefined;
+    // One state per screen PLUS the hand-off run's level screen (a
+    // .level state with an editor session mid-run): the walk's extra
+    // entry pins that the map surfaces belt away mid-run.
+    var screen_states: [screen_count + 1]ScreenState = undefined;
     for (screen_names, 0..) |_, screen_index| {
         const screen: state_mod.Screen = @fromBackingInt(@intCast(screen_index));
         const game_state = switch (screen) {
@@ -7057,6 +7085,21 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
         };
         screen_states[screen_index] = .{ .screen = screen, .game_state = game_state };
     }
+    // The hand-off run's level screen: a validation run over a campaign
+    // mission (editor payload live + in run mode with campaign context,
+    // the campaign graph below, the run's mission + level in scope).
+    {
+        var run_state = test_harness.levelStateWithEntities(arena, &entities, &tiles);
+        run_state.editor = .{
+            .mode = .validate,
+            .campaign_mission = 1,
+            .mission = .{ .name = "Census Run Mission", .path = "campaigns/census/missions/census_mission" },
+            .levels = &editor_levels,
+            .player_def = .{ .id = "Player", .template = .{ .name = "Census Player", .sprite = "player", .team = 0 } },
+        };
+        run_state.campaign_editor = campaign_editor;
+        screen_states[screen_count] = .{ .screen = .level, .game_state = run_state };
+    }
 
     // The history the validator gate reads: screen + session presence per
     // screen, mirrored from the render states.
@@ -7094,7 +7137,14 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
                     .campaign_editor, .hub_editor => game_state.campaign_editor != null,
                     else => false,
                 },
-                .campaign_browser, .world_map, .inventory, .gear, .skills, .full_combat_log => screen == .level or screen == .hub,
+                // The world map + its campaign browser NEVER open during
+                // an editor run (a .level screen with an editor session):
+                // the run's gameplay context has no campaign, and its
+                // travel/pick machinery must not fire mid-run - the run
+                // state below pins the belts.
+                .campaign_browser, .world_map => screen == .hub or
+                    (screen == .level and game_state.editor == null),
+                .inventory, .gear, .skills, .full_combat_log => screen == .level or screen == .hub,
                 // The mission overlays have no probe entries (no toggle
                 // path - the full_combat_log precedent), so these arms are
                 // unreachable in the walk below; they exist for the
@@ -7255,5 +7305,97 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
         const screen = @field(state_mod.Screen, field_name);
         try std.testing.expect(!history.surfaceToggleLegal(screen, .mission_complete));
         try std.testing.expect(!history.surfaceToggleLegal(screen, .mission_fail));
+    }
+}
+
+// The hand-off run's top-bar map slot: a playtest/validation level screen
+// with campaign context gets the campaign-map return (close_mission_editor,
+// which also abandons the run - the handler's inline teardown), a
+// standalone run gets no slot, and neither ever gets the in-game world-map
+// overlay toggle (the mid-run map bug: the overlay once opened an empty
+// map whose campaign picker + travel could abort the run mid-click). The
+// census pins the SURFACE belts; this pins the BUTTON.
+test "the hand-off run's map slot: the campaign return, never the world-map overlay" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    const arena = backing.allocator();
+    var harness = test_harness.Harness.init(arena);
+    const font_metrics = ui.FontMetrics{ .base_size = 100, .advances = @as([95]i32, @splat(50)) };
+
+    const tiles = [_]types.Vector2{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 } };
+    const entities = [_]types.Entity{.{
+        .team = 0,
+        .position = .{ .x = 0, .y = 0 },
+        .main_hand_weapon = .{ .name = "map-slot sword", .weapon_type = .sword },
+    }};
+    const editor_levels = [_]types.EditorLevel{.{
+        .level_tiles = &tiles,
+        .player_start = .{ .x = 0, .y = 0 },
+        .level_end = .{ .x = 1, .y = 0 },
+    }};
+
+    const tips = [_][]const u8{"map-slot tip"};
+    const run_editor = types.Editor{
+        .mode = .validate,
+        .campaign_mission = 1,
+        .mission = .{ .name = "Run Mission", .path = "campaigns/census/missions/run" },
+        .levels = &editor_levels,
+        .player_def = .{ .id = "Player", .template = .{ .name = "Player", .sprite = "player", .team = 0 } },
+    };
+
+    const Case = struct {
+        editor: ?types.Editor,
+        close_expected: bool,
+        overlay_expected: bool,
+    };
+    const cases = [_]Case{
+        // The hand-off run: the campaign return, never the overlay toggle.
+        .{ .editor = run_editor, .close_expected = true, .overlay_expected = false },
+        // A standalone run: no slot at all.
+        .{
+            .editor = types.Editor{ .mode = .playtest, .mission = run_editor.mission, .levels = &editor_levels, .player_def = run_editor.player_def },
+            .close_expected = false,
+            .overlay_expected = false,
+        },
+        // Plain gameplay: the overlay toggle, never the return.
+        .{ .editor = null, .close_expected = false, .overlay_expected = true },
+    };
+
+    for (cases) |case| {
+        var render_state = test_harness.levelStateWithEntities(arena, &entities, &tiles);
+        render_state.editor = case.editor;
+        var session = state.SessionState{};
+        const view_state = view(
+            &render_state,
+            &session,
+            .{ .input_bindings = &.{} },
+            harness.color_theme_definitions,
+            &harness.weapon_type_definitions,
+            &tips,
+            .{
+                .camera = types.Camera{ .position = .{ .x = 0, .y = 0 } },
+                .camera_zoom = 1.0,
+                .event_history = &.{},
+                .level_start_index = null,
+                .current_event_index = 0,
+                .frame_allocator = arena,
+                .font_metrics = font_metrics,
+                .sprite_bounds = .{},
+                .can_undo = false,
+                .can_redo = false,
+            },
+        );
+        var close_button = false;
+        var overlay_button = false;
+        for (view_state.ui_elements) |element| {
+            if (element != .button) continue;
+            switch (element.button.action) {
+                .close_mission_editor => close_button = true,
+                .toggle_world_map => overlay_button = true,
+                else => {},
+            }
+        }
+        try std.testing.expectEqual(case.close_expected, close_button);
+        try std.testing.expectEqual(case.overlay_expected, overlay_button);
     }
 }

@@ -447,6 +447,7 @@ working rules).
 - [Mission + hub save toasts; the "Open Mission" label rename](#mission--hub-save-toasts-the-open-mission-label-rename)
 - [The hub-editor exit crash - the record-time trap catches a validator gap](#the-hub-editor-exit-crash---the-record-time-trap-catches-a-validator-gap)
 - [Player name removal - the save carries no identity](#player-name-removal---the-save-carries-no-identity)
+- [The hand-off run's world-map return - mid-run map exclusion + abort-and-return](#the-hand-off-runs-world-map-return---mid-run-map-exclusion--abort-and-return)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25462,3 +25463,68 @@ which matches production semantics instead of a deleted field. The
 round-trip/save fixtures dropped their name lines; the main.zig
 bundle-shadow test diverges on `turns` instead of the name. 1150
 tests pass.
+
+## The hand-off run's world-map return - mid-run map exclusion + abort-and-return
+
+Author-reported bug: validating a mission drilled in from the campaign
+editor, the top-bar world-map button opened the IN-GAME world-map
+overlay - an empty map (no campaign in a run's gameplay context) whose
+campaign picker could install a viewed campaign and whose travel
+buttons aborted the run from under the player. Root cause: the "runs
+get the map too" decision (slice 2c, when the overlay was a harmless
+empty surface) predates both the campaign hand-off (slice 5) and the
+map's travel/campaign-switching machinery; the toggle's gate was only
+`screen == .level`, so every playtest/validation run - hand-off or
+standalone - carried the full campaign surface mid-run.
+
+Two live probes framed the severity (console-channel drives against
+the real binary): the empty map + picker + travel buttons are all
+reachable mid-run; and a mid-run travel click half-fires - the recorded
+chain's `end_level{.exit_mission}` hits the validation-run exit guard
+first, whose `transitionScreen` CLEARS the event stack and silently
+eats the queued install + start_hub, so a stray hub click is an
+accidental "Exit Validation" with a nonsense recorded chain. The
+author's undo/redo observation (picked campaign surviving undo) turned
+out to be BY DESIGN, not a second bug: campaign viewing mutates only
+the session-side `viewed_campaign` cache ("viewing ≠ state", never
+recorded) - it only looked like impurity because the map was
+reachable where no campaign exists.
+
+The settle (the author's Option B, plus the options-menu entry):
+
+- The in-game world-map overlay is UNREACHABLE during any editor run,
+  at three matching seams (the input gate excludes runs;
+  `surfaceToggleLegal` rejects the toggle, mirrored by the census's
+  reachable map; the view's render arms belt force-opened map
+  surfaces away mid-run). The census walk gained a hand-off-run level
+  state that pins the belts. A standalone run gets no map slot at all.
+- A hand-off run's level screen gets the CAMPAIGN-MAP RETURN instead:
+  the same top-bar button + an options-menu World Map entry as the
+  editor screen, firing `close_mission_editor` - which mid-run is an
+  ABANDON-AND-RETURN. The teardown runs inline in the close event's
+  handler (restore the session's real player data before the scope
+  swap drops the editor payload carrying the backup; a queued
+  end_validation/end_playtest would be eaten by its own
+  transitionScreen - the stack-clearing rule, the end_level restart
+  branch's precedent), so the single recorded event owns the whole
+  transform and one undo resumes the run exactly. The run is
+  discard-semantics by design, so nothing persistent is lost - the
+  button's mid-run tooltip says "Abandons the run and returns to the
+  campaign map".
+
+Tests: the census run-state pins the surface belts; a view test pins
+the map slot per context (hand-off run = the return, standalone run =
+nothing, plain gameplay = the overlay); an options-menu test pins the
+run-variant World Map entry; a handler test drives the mid-run close
+through the full contract (campaign map + graph intact, run state
+dropped, real player data restored, one undo resumes mid-run). 1156
+tests pass. Verified live end-to-end: the original repro now lands on
+the populated campaign map (inspector state intact), the mid-run
+options menu carries the entry, and the standalone-run repro shows no
+map button at all.
+
+Drive tooling note: the live sessions ran as a persistent background
+process fed through a FIFO (`mkfifo` stdin + a `sleep` keeper holding
+the write end open, output tailed from a log) instead of one-shot
+piped runs - multi-step UI drives without restarts, the author's
+suggestion.

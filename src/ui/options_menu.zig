@@ -54,7 +54,9 @@ pub fn buildOptionsMenu(
     editor_run: ?types.EditorMode,
     /// The mission editor's campaign-context flag (the slice-5 hand-off):
     /// true while the edited mission belongs to a live campaign below -
-    /// adds the World Map return entry (the hub editor variant's twin).
+    /// adds the World Map return entry (the hub editor variant's twin) on
+    /// the editor screen AND during the hand-off's runs (the entry's
+    /// mid-run variant also abandons the run).
     mission_campaign_context: bool,
     button_color: Color,
     /// Where the saved game lands, for the Save Game tooltip. Native:
@@ -206,21 +208,29 @@ pub fn buildOptionsMenu(
             ))}) },
         };
         button_count += 1;
+    }
 
-        // The campaign-context return (the hand-off): the world-map entry,
-        // the hub editor variant's twin - the same destination as the
-        // global top bar's return button next to redo (both the button
-        // and the menu entry push close_mission_editor).
-        if (mission_campaign_context) {
-            buttons[button_count] = .{
-                .label = "World Map",
-                .action = .close_mission_editor,
-                .tooltip = .{ .body = try allocator.dupe(TooltipRow, &.{try spanRow(allocator, text(
-                    "Returns to the campaign map",
-                ))}) },
-            };
-            button_count += 1;
-        }
+    // The campaign-context return (the hand-off): the world-map entry,
+    // the hub editor variant's twin - the same destination as the global
+    // top bar's return button next to redo (both the button and the menu
+    // entry push close_mission_editor). Shown on the editor screen AND
+    // during the hand-off's runs (a playtest/validation level screen):
+    // mid-run the same click also ABANDONS the run (the close handler's
+    // inline teardown) - the tooltip says so. A standalone run carries no
+    // campaign context, so it gets no return.
+    if (mission_campaign_context and (current_screen == .editor or editor_run != null)) {
+        const world_map_body: []const u8 = if (editor_run != null)
+            "Abandons the run and returns to the campaign map"
+        else
+            "Returns to the campaign map";
+        buttons[button_count] = .{
+            .label = "World Map",
+            .action = .close_mission_editor,
+            .tooltip = .{ .body = try allocator.dupe(TooltipRow, &.{try spanRow(allocator, text(
+                world_map_body,
+            ))}) },
+        };
+        button_count += 1;
     }
 
     // The CAMPAIGN editor's variant (mirrors the mission editor's entries
@@ -435,6 +445,41 @@ test "buildOptionsMenu: the mission editor's campaign-context variant carries th
             else => {},
         };
         if (context) {
+            try std.testing.expect(world_map != null);
+        } else {
+            try std.testing.expect(world_map == null);
+        }
+    }
+}
+
+test "buildOptionsMenu: a hand-off run's level screen carries the World Map return; a standalone run does not" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var elements: UiElementList = .empty;
+    const metrics = FontMetrics{ .base_size = 100, .advances = @as([95]i32, @splat(50)) };
+    const screen = Rectangle{ .x = 0, .y = 0, .width = 3840, .height = 2160 };
+    const button_color: Color = .{ .r = 50, .g = 50, .b = 50 };
+
+    // A run's level screen (the editor_run param non-null): the World Map
+    // entry rides the campaign-context flag - the hand-off's run gets the
+    // return (which abandons the run), a standalone run gets nothing. The
+    // editor-screen variant is covered above.
+    for ([_]struct { run: ?types.EditorMode, context: bool, expected: bool }{
+        .{ .run = .validate, .context = true, .expected = true },
+        .{ .run = .playtest, .context = true, .expected = true },
+        .{ .run = .validate, .context = false, .expected = false },
+    }) |case| {
+        elements.clearRetainingCapacity();
+        try buildOptionsMenu(&elements, allocator, metrics, screen, .level, case.run, case.context, button_color, null);
+        var world_map: ?usize = null;
+        for (elements.items, 0..) |element, index| switch (element) {
+            .button => |button| if (button.action == .close_mission_editor) {
+                world_map = index;
+            },
+            else => {},
+        };
+        if (case.expected) {
             try std.testing.expect(world_map != null);
         } else {
             try std.testing.expect(world_map == null);

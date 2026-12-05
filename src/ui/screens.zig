@@ -304,6 +304,12 @@ pub const TopBarMapSlot = enum {
     /// screen-gated sibling - each close drops its own screen's state
     /// via the scope rule).
     campaign_map_mission,
+    /// The hand-off RUN's return (a playtest/validation level screen
+    /// with campaign context): same visual as `campaign_map_mission`,
+    /// but the same click ALSO abandons the run (the close handler's
+    /// inline teardown) - hence the run-naming tooltip. A standalone
+    /// run gets no slot at all (nothing to return to).
+    campaign_map_mission_run,
 };
 
 /// Build the toast overlay: the message (wrapped to a width guard) on a
@@ -387,10 +393,11 @@ pub fn buildGlobalTopBar(
     /// told.
     tips_available: bool,
     /// What the slot right of redo carries: the world-map overlay toggle
-    /// (the level + hub screens - playtest/validation runs are level
-    /// screens, so the run gets the map too), the hub editor drill-in's
+    /// (the level + hub screens - never during an editor run, which gets
+    /// the hand-off return or an empty slot), the hub editor drill-in's
     /// return to the campaign map (the in-game world-map button's exact
-    /// placement + icon), or nothing. view() owns the rule.
+    /// placement + icon), the mission editor hand-off's return (and a
+    /// hand-off run's abandon-and-return), or nothing. view() owns the rule.
     map_slot: TopBarMapSlot,
 ) !void {
     const p = active_theme.player_gradient.colors;
@@ -454,9 +461,11 @@ pub fn buildGlobalTopBar(
     );
 
     // The map slot - same size, one `ui_gap` right of redo. In-game
-    // (level + hub) it toggles the world-map overlay; on the hub editor
-    // it is the drill-in's return to the campaign map (the in-game
-    // world-map button's mirrored placement + icon). The icon sprite is
+    // (level + hub) it toggles the world-map overlay (never during an
+    // editor run - a run's level screen gets the hand-off return or
+    // nothing); on the hub editor it is the drill-in's return to the
+    // campaign map (the in-game world-map button's mirrored placement +
+    // icon). The icon sprite is
     // MISSING until the artist ships `ui/icon_world_map` - it draws the
     // magenta placeholder meanwhile (the art_report shopping list carries
     // it automatically).
@@ -466,12 +475,13 @@ pub fn buildGlobalTopBar(
             .none => unreachable,
             .world_map => .toggle_world_map,
             .campaign_map => .close_hub_editor,
-            .campaign_map_mission => .close_mission_editor,
+            .campaign_map_mission, .campaign_map_mission_run => .close_mission_editor,
         };
         const map_tooltip: []const u8 = switch (map_slot) {
             .none => unreachable,
             .world_map => "World Map",
             .campaign_map, .campaign_map_mission => "Return to the campaign map",
+            .campaign_map_mission_run => "Abandon the run and return to the campaign map",
         };
         try emitIconButton(
             elements,

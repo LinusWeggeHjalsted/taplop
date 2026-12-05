@@ -314,7 +314,23 @@ pub fn handleMetaEvent(
             // scope .editor, new scope .campaign_editor has none); the
             // campaign graph was never left. The same no-autosave rule -
             // the mission editor's unsaved edits die with the payload
-            // (save first; ctrl+S).
+            // (save first; ctrl+S). MID-RUN (the hand-off's
+            // playtest/validation on the level screen - the world-map
+            // return button + its options-menu entry): the run's
+            // teardown runs INLINE first - the restore must precede the
+            // scope swap (the backup lives on the editor payload the
+            // swap drops), and a queued end_validation/end_playtest
+            // would be eaten by its own transitionScreen (the
+            // stack-clearing rule - the end_level restart branch's
+            // inline-teardown precedent). The transition then drops the
+            // run's mission/level with the payload; the run is
+            // discard-semantics by design, so nothing persistent is lost.
+            if (current.editor) |*editor| {
+                if (editor.mode != .edit) {
+                    editor.mode = .edit;
+                    editor_handlers.restorePrePlaytestPlayerData(current);
+                }
+            }
             current.transitionScreen(.campaign_editor);
         },
         .start_playtest => |start| {

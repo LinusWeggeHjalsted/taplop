@@ -4059,13 +4059,18 @@ pub fn handleAnytimeInput(
                 pushOpenMissionEditorFromMap(history, mission_handle);
             },
             // The mission editor's world-map return button (campaign
-            // context): back to the campaign map (the recorded close
-            // drops the editor payload via the scope rule; the campaign
-            // graph survives).
+            // context): back to the campaign map - from the editor screen
+            // (the recorded close drops the editor payload via the scope
+            // rule; the campaign graph survives) AND mid-run (a hand-off
+            // playtest/validation level screen: the recorded close ALSO
+            // abandons the run - the handler's inline teardown - so the
+            // button reads "exit the run + return" there). A standalone
+            // run has no campaign context and no return.
             .close_mission_editor => {
-                if (history.current_state.screen != .editor) return;
-                if (history.current_state.editor == null or
-                    history.current_state.editor.?.campaign_mission == null) return;
+                const editor = history.current_state.editor orelse return;
+                if (editor.campaign_mission == null) return;
+                const on_run = history.current_state.screen == .level and editor.mode != .edit;
+                if (history.current_state.screen != .editor and !on_run) return;
                 pushPlayerActionAndDrain(history, .{ .player_close_mission_editor = {} });
             },
             // The hub editor's world-map return button: back to the
@@ -4606,7 +4611,14 @@ pub fn handleAnytimeInput(
         // Entity inspect is also right-click driven (handleRightClickInspect,
         // run later in update); a keyboard binding for it is not wired.
 
-        if (in_game.toggle_world_map) {
+        if (in_game.toggle_world_map and history.current_state.editor == null) {
+            // The editor gate: a playtest/validation run is a .level
+            // screen, but the run's gameplay context has no campaign -
+            // the map would render empty and its travel/pick machinery
+            // must never fire mid-run. A hand-off run's world-map return
+            // is the close_mission_editor button (the arm below); a
+            // standalone run gets no map at all. surfaceToggleLegal
+            // mirrors this (the surface-screen census pins it).
             pushPlayerActionAndDrain(history, .{ .player_toggle_ui_surface = .{
                 .surface = .world_map,
             } });

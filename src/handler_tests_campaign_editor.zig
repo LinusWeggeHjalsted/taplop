@@ -3578,6 +3578,139 @@ test "the drill-in mission editor's validation run keeps the campaign context" {
     try testing.expect(history.current_state.campaign_editor != null);
 }
 
+test "the hand-off run's world-map return: mid-run close abandons the run + returns to the campaign; undo resumes" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+
+    // The run fixture (the validation-run test above writes the same
+    // files; the write is idempotent over the harness's file source).
+    try harness.file_source.writeFile("missions/runfixture/mission.txt",
+        \\Metadata
+        \\file_format_version 3
+        \\mission_uuid 44444444-4444-4444-4444-444444444444
+        \\name Run Fixture
+        \\
+    );
+    try harness.file_source.writeFile("missions/runfixture/level_1.txt",
+        \\Metadata
+        \\file_format_version 1
+        \\name Run Fixture Level
+        \\
+        \\Layout
+        \\!=
+        \\
+    );
+    try harness.file_source.writeFile("missions/runfixture/player.txt",
+        \\Metadata
+        \\file_format_version 2
+        \\
+        \\MainHandWeapon
+        \\
+        \\OffHandWeapon
+        \\
+        \\Amulet
+        \\
+        \\Coat
+        \\
+        \\Gloves
+        \\
+        \\Pants
+        \\
+        \\Boots
+        \\
+        \\UtilitySkills
+        \\
+    );
+
+    // The hand-off mid-run state (the validation-run test's setup): a
+    // local campaign, the mission editor in campaign context, the
+    // validation run live on the level screen.
+    var history = harness.newHistory(.{
+        .screen = .campaign_editor,
+        .event_stack = &.{},
+        .player_data = .{},
+        .camera = null,
+        .editor = null,
+        .campaign_editor = .{
+            .campaign_name = "Local",
+            .campaign_uuid = "cu",
+            .campaign_dir = "campaigns/local",
+            .start_hub = 0,
+            .hubs = &.{.{ .handle = 0, .name = "Alpha", .position = .{ .x = 0, .y = 0 } }},
+            .missions = &.{.{ .handle = 3, .dir = "New Mission", .name = "Draft", .start = 0, .destination = 0 }},
+            .next_handle = 4,
+        },
+        .replay_viewer = null,
+        .campaign = null,
+        .mission = null,
+        .level = null,
+        .hub = null,
+    });
+    runToIdle(&history);
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .open_mission_editor = .{
+            .mission = 3,
+            .mission_path = null,
+        } },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    event_push.pushEvents(
+        &history.current_state,
+        &.{.{ .meta_event = .{ .start_validation = .{
+            .mission_path = "missions/runfixture",
+        } } }},
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    try testing.expect(history.current_state.screen == .level);
+    try testing.expect(history.current_state.editor.?.mode == .validate);
+    try testing.expect(history.current_state.editor.?.campaign_mission != null);
+    try testing.expect(history.current_state.campaign_editor != null);
+    // The run's dormancy backup is live (the close's inline restore
+    // reads it - the corruption the teardown guards against is losing
+    // the session's real data with the payload).
+    try testing.expect(history.current_state.editor.?.pre_playtest_player_data != null);
+    // The run's own player data is the temporary (every utility skill
+    // learned) - the close must restore the session's real data, not
+    // leave this one behind.
+    try testing.expect(history.current_state.player_data.learned_skills.len > 0);
+
+    // The world-map return mid-run: the recorded close tears down the run
+    // inline (player data restored, run mission/level dropped by the
+    // scope swap) and lands on the campaign map - the graph untouched,
+    // the same contract as the editor screen's return.
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .player_close_mission_editor = {} },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    try testing.expect(history.current_state.screen == .campaign_editor);
+    try testing.expect(history.current_state.editor == null);
+    try testing.expect(history.current_state.mission == null);
+    try testing.expect(history.current_state.level == null);
+    try testing.expect(history.current_state.campaign_editor != null);
+    try testing.expect(history.current_state.campaign_editor.?.missions.len == 1);
+    // The session's real player data survived the run (the backup was
+    // restored inline before the payload dropped it): the run's
+    // all-utility-skills temporary is gone.
+    try testing.expect(history.current_state.player_data.learned_skills.len == 0);
+
+    // One undo: the whole close is a single recorded event - the run
+    // resumes exactly where it was (the inline teardown rides the close
+    // event, not a separate one).
+    try testing.expect(history.undo(event_handlers.processEvent));
+    try testing.expect(history.current_state.screen == .level);
+    try testing.expect(history.current_state.editor.?.mode == .validate);
+    try testing.expect(history.current_state.editor.?.campaign_mission != null);
+    try testing.expect(history.current_state.mission != null);
+    try testing.expect(history.current_state.level != null);
+    try testing.expect(history.current_state.campaign_editor != null);
+}
+
 test "mission editor hand-off: a never-saved mission opens the fresh template at the campaign anchor" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();

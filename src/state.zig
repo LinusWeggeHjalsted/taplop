@@ -3447,12 +3447,19 @@ pub const GameStateHistory = struct {
                 else => false,
             },
             // The campaign browser opens from the world map (its top-left
-            // campaign button), which is itself level/hub-gated.
-            .campaign_browser => screen == .level or screen == .hub,
+            // campaign button), which is itself level/hub-gated; the world
+            // map + its browser NEVER open during an editor run (the
+            // .level screen with an editor session): the run's gameplay
+            // context has no campaign, so the map has nothing to show, and
+            // its travel/pick machinery must not fire mid-run - a
+            // hand-off run gets the campaign-map return instead (the
+            // world-map button + menu entry), a standalone run no map at
+            // all.
+            .campaign_browser, .world_map => screen == .hub or
+                (screen == .level and self.current_state.editor == null),
             .inventory,
             .gear,
             .skills,
-            .world_map,
             .full_combat_log,
             => screen == .level or screen == .hub,
             // The vendor panel opens only by clicking the upgrade-vendor

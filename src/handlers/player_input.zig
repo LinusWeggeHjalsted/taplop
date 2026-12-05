@@ -449,7 +449,12 @@ pub fn handlePlayerInputEvent(
         .player_close_mission_editor => {
             // The mission editor hand-off's world-map return: back to the
             // campaign map (the recorded close drops the editor payload
-            // via the scope rule; the campaign graph survives).
+            // via the scope rule; the campaign graph survives). MID-RUN
+            // (a hand-off playtest/validation on the level screen) the
+            // same close also abandons the run - the teardown runs
+            // inline in the close event's handler (see meta.zig), so the
+            // recorded event owns the whole transform and one undo
+            // resumes the run.
             pushEvents(current, &.{.{ .meta_event = .{ .close_mission_editor = {} } }}, allocator);
         },
         .player_close_hub_editor => {
