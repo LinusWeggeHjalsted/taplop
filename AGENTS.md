@@ -396,6 +396,29 @@ WEB COMPILES ≠ RUNS). `zig build` first.
   drain one per frame; `timeout` is the hang guard. Prompts + the boot
   hint print only on a TTY (piped runs are silent). `help` prints the
   command list; `inputs` every key id.
+- **Persistent drive for multi-step flows** (rebooting the exe between
+  every probe wastes the whole session on boot + navigation): launch the
+  game ONCE as a background process reading commands from a FIFO, then
+  feed it incrementally for as long as the session needs:
+
+  ```bash
+  rm -f /tmp/taplop-in /tmp/taplop-out.log && mkfifo /tmp/taplop-in
+  # The keeper holds the FIFO's write end open - without it, every
+  # `printf > fifo` would block until a reader appears, and the game
+  # would see stdin EOF the moment the keeper's write end closed.
+  sleep 100000 > /tmp/taplop-in &
+  timeout 900 ./zig-out/bin/taplop --data-dir /tmp/taplop-drive     < /tmp/taplop-in > /tmp/taplop-out.log 2>&1 &
+  ```
+
+  Per step: `printf '<commands>\n' > /tmp/taplop-in; sleep N; tail
+  /tmp/taplop-out.log`. Output ACCUMULATES in the log - the native
+  analog of the web mailbox contract: poll whenever, read what you
+  missed since the last tail; nothing is lost between agent calls.
+  Commands drain one per frame exactly like a piped run; `quit` ends
+  the session (kill the keeper afterward); the `timeout` wrapper is
+  both the hang guard and the session's lifespan cap. Every one-shot
+  rule still applies (scratch dir, rebuild before driving, close any
+  live instance first).
 - Runs sharing a command prefix are deterministic: a `report ui` from
   one run yields the coordinates a follow-up run (same prefix + more
   commands) can click. NEVER script coordinates from memory - fresh
