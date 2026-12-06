@@ -448,6 +448,7 @@ working rules).
 - [The hub-editor exit crash - the record-time trap catches a validator gap](#the-hub-editor-exit-crash---the-record-time-trap-catches-a-validator-gap)
 - [Player name removal - the save carries no identity](#player-name-removal---the-save-carries-no-identity)
 - [The hand-off run's world-map return - mid-run map exclusion + abort-and-return](#the-hand-off-runs-world-map-return---mid-run-map-exclusion--abort-and-return)
+- [That Which Rushes speed-flip rating - the AI values the next-turn speed bonus](#that-which-rushes-speed-flip-rating---the-ai-values-the-next-turn-speed-bonus)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25528,3 +25529,50 @@ process fed through a FIFO (`mkfifo` stdin + a `sleep` keeper holding
 the write end open, output tailed from a log) instead of one-shot
 piped runs - multi-step UI drives without restarts, the author's
 suggestion.
+
+## That Which Rushes speed-flip rating - the AI values the next-turn speed bonus
+
+Author request: enemies should figure out whether the skill's speed +1
+would actually help them, instead of the old contract where the speed
+rider "never [is] a standalone reason to cast" and the rating saw only
+the cooldown -1 beneficiaries.
+
+Timing fact that shapes the whole thing: the +1 speed applies to
+EXACTLY the next move step. The cast happens in turn N's attack phase
+(after the move step ran) with duration 2; the caster's turn N+1
+turn_start decrements the effect to 1 (still active for that move), and
+the N+2 turn_start fires end_effect BEFORE the move - so the AI is
+evaluating one specific move step, not a fuzzy multi-turn benefit.
+
+The settle follows the doctrine the reaches/bull-form sim already
+established ("the valuable case is the +1 FLIPPING an impossible cast
+into a possible one"), transposed to movement: the speed rider rates 1
+(one hit of tempo - the attack lands a turn early, it was never
+prevented) only when +1 speed flips next turn from "cannot get any
+hostile within damaging reach" to "can", and 0 otherwise. So an enemy
+already in melee rates the rider 0 (the old never-standalone case is
+the flip's own no-op, not a special gate), and the flip runs only when
+no cooldown beneficiary exists (a beneficiary already >= 1; the flip
+contributes at most 1 to the max - also saves the BFS cost in the
+common in-combat case).
+
+Implementation: `ai_movement.speedBonusWouldEnableNextTurnAttack` - a
+reachable-tiles differential, deliberately option B (pathfinding-
+accurate) over the cheap obstacle-blind Chebyshev check: the candidates
+are exactly the tiles `enemy_turn_move` can walk to
+(`functions.reachableTiles`, current tile included), so a wall between
+rates 0 and the AI never believes a benefit that cannot happen. The
+damaging reach comes from a new
+`ai_threat.computeMaxDamageRangeForNextTurn`, which counts skills at
+cooldown <= 1 (the turn_start tick readies them before the move/attack
+phases run - a strict cd==0 read would misjudge by a turn whenever the
+caster's damage comes off cooldown tomorrow). DESIGN's
+enhancement-enchantment bullet carries the fallback-gate wording; the
+skill test's old "never standalone" title/contract is superseded.
+
+Tests: two direct `ai_movement` tests (the flip / already-capable /
+wall triple, plus the cooldown-1 reach pin at cd 1 vs cd 2) and the
+reworked skill contract test (howl + spinblade beneficiaries unchanged
+at 2 and 3, adjacent-no-beneficiary still no-cast, the flip-only corridor
+rating 2, the gapped corridor no-cast, the spinblade-at-cd-1 flip vs
+cd-2 no-flip). 1158 tests pass.

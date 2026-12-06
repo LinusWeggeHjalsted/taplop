@@ -883,7 +883,7 @@ test "that which reaches: an in-range plan is the base-value beneficiary" {
     try testing.expectEqual(@as(u32, 2), options[0].priority);
 }
 
-test "that which rushes: rates above cooldown-bearing casts, never standalone" {
+test "that which rushes: rates above cooldown-bearing casts + the speed-flip fallback" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     var harness = test_harness.Harness.init(arena.allocator());
@@ -891,7 +891,9 @@ test "that which rushes: rates above cooldown-bearing casts, never standalone" {
 
     // A cantrip beneficiary: howl (cd 10) counts the fresh hostile, so
     // rushes rates howl's cast + 1 = 2 - firing first, so howl's newly-set
-    // cooldown comes out one less.
+    // cooldown comes out one less. (The speed flip stays inert here:
+    // howl deals no damage and there is no weapon hand, so the caster
+    // has no next-turn damaging reach at all.)
     {
         const caster = types.Entity{
             .team = 0,
@@ -911,7 +913,9 @@ test "that which rushes: rates above cooldown-bearing casts, never standalone" {
     }
 
     // A planned ending beneficiary: two adjacent hostiles make spinblade
-    // (cd 2) the plan at 2, so rushes rates 2 + 1 = 3.
+    // (cd 2) the plan at 2, so rushes rates 2 + 1 = 3. (No speed flip:
+    // adjacent hostiles are already within damaging reach from the
+    // current tile.)
     {
         const caster = types.Entity{
             .team = 0,
@@ -935,8 +939,9 @@ test "that which rushes: rates above cooldown-bearing casts, never standalone" {
         try testing.expectEqual(@as(u32, 3), options[0].priority);
     }
 
-    // Nothing cooldown-bearing fires (slice, the plan, has NO cooldown) -
-    // the speed rider alone never justifies the cast: no fallback.
+    // Nothing cooldown-bearing fires and the caster is ALREADY
+    // attack-capable (adjacent hostile, slice range 1): no cooldown
+    // beneficiary, and the speed bonus flips nothing.
     {
         const caster = types.Entity{
             .team = 0,
@@ -951,6 +956,80 @@ test "that which rushes: rates above cooldown-bearing casts, never standalone" {
             &.{ caster, types.Entity{ .team = 1, .position = .{ .x = 1, .y = 0 }, .max_health = 20, .current_health = 20 } },
             &.{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 } },
         );
+        try testing.expectEqual(@as(usize, 0), freshOptions(.that_which_rushes, 0, game_state, definitions, arena.allocator()).len);
+    }
+
+    // The speed-flip fallback alone justifies the cast: hostile 3 tiles
+    // down a corridor, slice (range 1, no cooldown), caster speed 1.
+    // Speed 1 reaches only (1,0) - still 2 from the hostile; the +1
+    // reaches (2,0), within attack range. The flip converts next turn
+    // from approach-only into an attack - worth 1, one hit of tempo - so
+    // rushes rates 1 + 1 = 2.
+    {
+        const caster = types.Entity{
+            .team = 0,
+            .position = .{ .x = 0, .y = 0 },
+            .max_health = 20,
+            .current_health = 20,
+            .main_hand_weapon = .{ .weapon_type = .sword },
+            .equipped_utility_skills = .{ .that_which_rushes, null, null, null, null },
+        };
+        const game_state = test_harness.levelStateWithEntities(
+            arena.allocator(),
+            &.{ caster, types.Entity{ .team = 1, .position = .{ .x = 3, .y = 0 }, .max_health = 20, .current_health = 20 } },
+            &.{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 2, .y = 0 }, .{ .x = 3, .y = 0 } },
+        );
+        const options = freshOptions(.that_which_rushes, 0, game_state, definitions, arena.allocator());
+        try testing.expectEqual(@as(usize, 1), options.len);
+        try testing.expectEqual(@as(u32, 2), options[0].priority);
+    }
+
+    // The same geometry with a GAP in the corridor: pathfinding-accurate,
+    // so the wall between kills the flip - no beneficiary, no cast.
+    {
+        const caster = types.Entity{
+            .team = 0,
+            .position = .{ .x = 0, .y = 0 },
+            .max_health = 20,
+            .current_health = 20,
+            .main_hand_weapon = .{ .weapon_type = .sword },
+            .equipped_utility_skills = .{ .that_which_rushes, null, null, null, null },
+        };
+        const game_state = test_harness.levelStateWithEntities(
+            arena.allocator(),
+            &.{ caster, types.Entity{ .team = 1, .position = .{ .x = 4, .y = 0 }, .max_health = 20, .current_health = 20 } },
+            &.{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 3, .y = 0 }, .{ .x = 4, .y = 0 } },
+        );
+        try testing.expectEqual(@as(usize, 0), freshOptions(.that_which_rushes, 0, game_state, definitions, arena.allocator()).len);
+    }
+
+    // The flip's reach counts a damaging skill at cooldown 1 (it ticks
+    // ready at next turn's start): spinblade (radius 1) as the caster's
+    // only damaging skill, hostile 3 tiles down the corridor. At cd 1
+    // the flip fires (rates 2); at cd 2 no damaging skill will be ready
+    // next turn and the flip is gone.
+    {
+        const caster = types.Entity{
+            .team = 0,
+            .position = .{ .x = 0, .y = 0 },
+            .max_health = 20,
+            .current_health = 20,
+            .equipped_utility_skills = .{ .that_which_rushes, .spinblade, null, null, null },
+        };
+        const hostile = types.Entity{ .team = 1, .position = .{ .x = 3, .y = 0 }, .max_health = 20, .current_health = 20 };
+        const tiles = [_]types.Vector2{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 2, .y = 0 }, .{ .x = 3, .y = 0 } };
+        const game_state = test_harness.levelStateWithEntities(
+            arena.allocator(),
+            &.{ caster, hostile },
+            &tiles,
+        );
+
+        setCooldown(game_state, 0, .spinblade, 1);
+        const ready_next_turn = freshOptions(.that_which_rushes, 0, game_state, definitions, arena.allocator());
+        try testing.expectEqual(@as(usize, 1), ready_next_turn.len);
+        try testing.expectEqual(@as(u32, 2), ready_next_turn[0].priority);
+
+        setCooldown(game_state, 0, .spinblade, 2);
         try testing.expectEqual(@as(usize, 0), freshOptions(.that_which_rushes, 0, game_state, definitions, arena.allocator()).len);
     }
 }

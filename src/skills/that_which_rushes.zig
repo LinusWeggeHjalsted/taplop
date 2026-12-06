@@ -5,6 +5,7 @@ const events = @import("../events.zig");
 const skill_mod = @import("../skill.zig");
 const helpers = @import("../skill_helpers.zig");
 const ai_select = @import("../ai_select.zig");
+const ai_movement = @import("../ai_movement.zig");
 const lookups = @import("../generated_lookups.zig");
 
 const Vector2 = types.Vector2;
@@ -45,11 +46,14 @@ fn getValidTargets(_: u32, _: GameState, _: std.mem.Allocator) ?[]const Vector2 
 /// cast's newly-set cooldown comes out one less): the planned ending
 /// cast when it carries a cooldown, plus every positive-rated off-cd
 /// non-ending skill with one (all positive cantrips/enchantments fire
-/// this turn). The speed +1 is a future-turn rider (the movement phase
-/// already ran) and never a standalone reason to cast - NO fallback: the
-/// speed bonus is not worth a full turn's duration on its own. Rating =
-/// best such cast + 1 (fires first in the chain). See DESIGN →
-/// Architecture, AI rating scale.
+/// this turn). The speed +1 never enhances a cast THIS turn (the move
+/// step already ran), so it rates as a MOVEMENT flip instead: worth 1
+/// (one hit of tempo - the attack lands a turn early) when the bonus
+/// flips next turn's movement from unable-to-attack to able
+/// (`ai_movement.speedBonusWouldEnableNextTurnAttack`,
+/// pathfinding-accurate so a wall between rates 0). Rating = best
+/// beneficiary + 1 (fires first in the chain). See DESIGN → Architecture
+/// (AI rating scale, enhancement enchantments).
 fn aiOptions(
     caster_index: u32,
     game_state: GameState,
@@ -89,6 +93,16 @@ fn aiOptions(
         for (options) |option| {
             if (option.priority > best_beneficiary) best_beneficiary = option.priority;
         }
+    }
+
+    // The speed +1 rider: one hit of tempo when the bonus flips next
+    // turn's movement from approach-only to attacking. Only consulted
+    // when no cooldown beneficiary exists - a beneficiary rating is
+    // already >= 1, and the flip contributes at most 1 to the max.
+    if (best_beneficiary < 1 and
+        ai_movement.speedBonusWouldEnableNextTurnAttack(caster_index, game_state, weapon_type_definitions, allocator))
+    {
+        best_beneficiary = 1;
     }
 
     if (best_beneficiary == 0) return &.{};

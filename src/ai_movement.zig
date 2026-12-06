@@ -278,6 +278,63 @@ pub fn keepRangeDestination(
     return best_tile;
 }
 
+/// Some alive hostile of `caster`'s opposing team within `reach` of
+/// `tile` (Chebyshev).
+fn hostileWithinReachFromTile(
+    caster: Entity,
+    entities: []const Entity,
+    tile: Vector2,
+    reach: u32,
+) bool {
+    for (entities) |entity| {
+        if (entity.team == caster.team) continue;
+        if (entity.current_health == 0) continue;
+        if (functions.chebyshevDistance(tile, entity.position) <= @as(i32, @intCast(reach))) return true;
+    }
+    return false;
+}
+
+/// Whether +1 speed on the entity's next move step would flip its next
+/// turn from "cannot get any hostile within damaging reach" to "can" -
+/// the movement analogue of the enhancer sim differential (the valuable
+/// case is the +1 flipping an impossible move into a possible one).
+/// False both when the entity could already attack and when it still
+/// won't be able to. Pathfinding-accurate by construction: the candidate
+/// tiles are exactly what `enemy_turn_move` can walk to
+/// (`functions.reachableTiles`, the current tile included), so a wall
+/// between rates false. The reach counts damaging skills at cooldown
+/// <= 1 - the turn_start tick readies them before the move runs. Used
+/// by That Which Rushes' rating: its speed +1 applies to exactly the
+/// next move step (the duration-2 cast survives one turn_start tick;
+/// the second tick ends the effect before that move). See DESIGN →
+/// Architecture (AI movement modes).
+pub fn speedBonusWouldEnableNextTurnAttack(
+    caster_index: u32,
+    game_state: GameState,
+    weapon_type_definitions: WeaponTypeDefinitions,
+    allocator: std.mem.Allocator,
+) bool {
+    const level = game_state.level orelse return false;
+    const caster = level.entities[caster_index];
+    const reach = threat.computeMaxDamageRangeForNextTurn(caster, weapon_type_definitions) orelse
+        return false;
+
+    // Already attack-capable from the current tile - the bonus flips nothing.
+    if (hostileWithinReachFromTile(caster, level.entities, caster.position, reach)) return false;
+
+    const speed = caster.getEffectiveSpeed();
+    const reachable_at_speed = functions.reachableTiles(level, caster.position, speed, allocator);
+    for (reachable_at_speed) |tile| {
+        if (hostileWithinReachFromTile(caster, level.entities, tile, reach)) return false;
+    }
+
+    const reachable_with_bonus = functions.reachableTiles(level, caster.position, speed + 1, allocator);
+    for (reachable_with_bonus) |tile| {
+        if (hostileWithinReachFromTile(caster, level.entities, tile, reach)) return true;
+    }
+    return false;
+}
+
 // ============================================================
 // Tests
 // ============================================================
@@ -673,4 +730,81 @@ test "pointBlankClusterDestination: same-row score ties walk the row" {
         Vector2{ .x = 1, .y = 1 },
         pointBlankClusterDestination(1, wide_state, definitions, arena.allocator()).?,
     );
+}
+
+test "speedBonusWouldEnableNextTurnAttack: the flip, the already-capable, and the wall" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var harness = test_harness.Harness.init(arena.allocator());
+    const definitions = &harness.weapon_type_definitions;
+
+    // Slice (range 1), speed 1, hostile 3 tiles down a corridor: speed 1
+    // reaches only (1,1) - still 2 from the hostile; speed 2 reaches
+    // (1,2), within attack range. The bonus flips next turn from
+    // approach-only to attacking.
+    const corridor = corridorGrid(6);
+    const flip_state = test_harness.levelStateWithEntities(
+        arena.allocator(),
+        &.{
+            .{ .team = 1, .position = .{ .x = 1, .y = 0 }, .speed = 1, .main_hand_weapon = .{ .weapon_type = .sword } },
+            .{ .team = 0, .position = .{ .x = 1, .y = 3 }, .current_health = 10, .max_health = 10 },
+        },
+        &corridor,
+    );
+    try testing.expect(speedBonusWouldEnableNextTurnAttack(0, flip_state, definitions, arena.allocator()));
+
+    // Already attack-capable from the current tile (adjacent hostile):
+    // the bonus flips nothing.
+    const adjacent_state = test_harness.levelStateWithEntities(
+        arena.allocator(),
+        &.{
+            .{ .team = 1, .position = .{ .x = 1, .y = 0 }, .speed = 1, .main_hand_weapon = .{ .weapon_type = .sword } },
+            .{ .team = 0, .position = .{ .x = 1, .y = 1 }, .current_health = 10, .max_health = 10 },
+        },
+        &corridor,
+    );
+    try testing.expect(!speedBonusWouldEnableNextTurnAttack(0, adjacent_state, definitions, arena.allocator()));
+
+    // A gap in the corridor blocks both speeds - pathfinding-accurate,
+    // so no flip regardless of the bonus.
+    const broken_corridor = [_]types.Vector2{
+        .{ .x = 1, .y = 0 }, .{ .x = 1, .y = 1 }, .{ .x = 1, .y = 3 }, .{ .x = 1, .y = 4 },
+    };
+    const wall_state = test_harness.levelStateWithEntities(
+        arena.allocator(),
+        &.{
+            .{ .team = 1, .position = .{ .x = 1, .y = 0 }, .speed = 1, .main_hand_weapon = .{ .weapon_type = .sword } },
+            .{ .team = 0, .position = .{ .x = 1, .y = 4 }, .current_health = 10, .max_health = 10 },
+        },
+        &broken_corridor,
+    );
+    try testing.expect(!speedBonusWouldEnableNextTurnAttack(0, wall_state, definitions, arena.allocator()));
+}
+
+test "speedBonusWouldEnableNextTurnAttack: the reach counts cooldown-1 damaging skills" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var harness = test_harness.Harness.init(arena.allocator());
+    const definitions = &harness.weapon_type_definitions;
+
+    // No weapon hand - the ONLY damaging skill is spinblade (radius 1)
+    // as a utility, hostile 3 tiles down the corridor. At cooldown 1 it
+    // ticks ready at next turn's start, so the flip fires; at cooldown 2
+    // no damaging skill will be ready next turn and the bonus flips
+    // nothing.
+    const corridor = corridorGrid(6);
+    const game_state = test_harness.levelStateWithEntities(
+        arena.allocator(),
+        &.{
+            .{ .team = 1, .position = .{ .x = 1, .y = 0 }, .speed = 1, .equipped_utility_skills = .{ .spinblade, null, null, null, null } },
+            .{ .team = 0, .position = .{ .x = 1, .y = 3 }, .current_health = 10, .max_health = 10 },
+        },
+        &corridor,
+    );
+
+    setCooldown(game_state, 0, .spinblade, 1);
+    try testing.expect(speedBonusWouldEnableNextTurnAttack(0, game_state, definitions, arena.allocator()));
+
+    setCooldown(game_state, 0, .spinblade, 2);
+    try testing.expect(!speedBonusWouldEnableNextTurnAttack(0, game_state, definitions, arena.allocator()));
 }

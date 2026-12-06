@@ -83,6 +83,35 @@ pub fn computeMaxDamageRange(
     return max_range;
 }
 
+/// The MAXIMUM effective reach across the entity's damaging skills that
+/// will be ready at the START of its next turn - off-cooldown now OR at
+/// cooldown 1 (the turn_start cooldown tick readies the latter before
+/// the move/attack phases run). Same filters as `computeMaxDamageRange`
+/// otherwise; the two answer different questions ("how far can I hurt
+/// now" vs "how far can I hurt next turn"). Null when no damaging skill
+/// will be ready. Used by the speed-flip rating (ai_movement.zig).
+pub fn computeMaxDamageRangeForNextTurn(
+    entity: Entity,
+    weapon_type_definitions: WeaponTypeDefinitions,
+) ?u32 {
+    const skill_ids = entity.collectSkillSlots(weapon_type_definitions);
+    var max_range: ?u32 = null;
+
+    for (&skill_ids) |maybe_skill_id| {
+        const skill_id = maybe_skill_id orelse continue;
+        if (entity.skill_cooldowns.get(skill_id) > 1) continue;
+        const skill_definition = lookups.getSkillDefinition(skill_id) orelse continue;
+        if (!skill_definition.deals_damage) continue;
+        const effective_range = effectiveSkillReach(entity, skill_id) orelse continue;
+
+        if (max_range == null or effective_range > max_range.?) {
+            max_range = effective_range;
+        }
+    }
+
+    return max_range;
+}
+
 /// Whether any hostile could reach and attack `caster_index` on its next
 /// turn: alive, active (unaggroed enemies don't act), unstunned (a stunned
 /// entity skips its next turn), and within `effective speed + max damaging
