@@ -142,7 +142,7 @@ fn buildSettingsControls(
     //   6. Camera Zoom (4-button choice)
     //   7. Render Resolution (4-button choice)
     //   8. Player Color (6-swatch choice)
-    //   9. Auto-skip attack step (toggle)
+    //   9. Auto-skip attack step out of combat (toggle)
     //  10. Auto-target at cursor (toggle)
     //  11. Show FPS (toggle)
     // The 12 rows flow into TWO side-by-side columns of 6 (the wide
@@ -379,10 +379,10 @@ fn buildSettingsControls(
     }
     row_index += 1;
 
-    // Row 9: Auto-skip attack step toggle.
+    // Row 9: Auto-skip attack step out of combat toggle.
     {
         const row = settingsControlRowRect(content_x, content_width, rows_y_start, row_index);
-        const ctrl_x = emitLabel(elements, allocator, font_metrics, "Auto-skip Attack Step", row.x, row.y);
+        const ctrl_x = emitLabel(elements, allocator, font_metrics, "Auto-skip Attack Step out of combat", row.x, row.y);
         try emitSettingButton(
             elements,
             allocator,
