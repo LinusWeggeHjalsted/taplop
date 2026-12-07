@@ -5,7 +5,6 @@ const events = @import("../events.zig");
 const skill_mod = @import("../skill.zig");
 const helpers = @import("../skill_helpers.zig");
 const ai_select = @import("../ai_select.zig");
-const ai_movement = @import("../ai_movement.zig");
 const lookups = @import("../generated_lookups.zig");
 
 const Vector2 = types.Vector2;
@@ -26,7 +25,7 @@ pub const skill = Skill{
     .range = null,
     .radius = null,
     .distance = null,
-    .skill_duration = 2,
+    .skill_duration = 5,
     .stun_duration = null,
     .cooldown = 5,
     .get_valid_targets_fn = &getValidTargets,
@@ -40,20 +39,20 @@ fn getValidTargets(_: u32, _: GameState, _: std.mem.Allocator) ?[]const Vector2 
     return null;
 }
 
-/// AI options: rated against the LIVE beneficiaries of the cooldown −1 -
+/// AI options: always casts off cooldown - duration 5 == cooldown 5, so
+/// the effect is permanent uptime (one move step lapses per cycle when
+/// the old instance expires at the turn_start before the recast) and the
+/// cast is its own justification. The rating orders it within the
+/// non-ending chain against the LIVE beneficiaries of the cooldown −1 -
 /// the casts that will actually fire this turn AND have a cooldown > 0
 /// (the modifier applies where cooldowns are set, in use_skill: each such
 /// cast's newly-set cooldown comes out one less): the planned ending
 /// cast when it carries a cooldown, plus every positive-rated off-cd
 /// non-ending skill with one (all positive cantrips/enchantments fire
-/// this turn). The speed +1 never enhances a cast THIS turn (the move
-/// step already ran), so it rates as a MOVEMENT flip instead: worth 1
-/// (one hit of tempo - the attack lands a turn early) when the bonus
-/// flips next turn's movement from unable-to-attack to able
-/// (`ai_movement.speedBonusWouldEnableNextTurnAttack`,
-/// pathfinding-accurate so a wall between rates 0). Rating = best
-/// beneficiary + 1 (fires first in the chain). See DESIGN → Architecture
-/// (AI rating scale, enhancement enchantments).
+/// this turn). Rating = max(1, best beneficiary) + 1 - the floor keeps
+/// the recast always firing, the +1 fires it before the casts it
+/// enhances. See DESIGN → Architecture (AI rating scale, enhancement
+/// enchantments).
 fn aiOptions(
     caster_index: u32,
     game_state: GameState,
@@ -95,17 +94,7 @@ fn aiOptions(
         }
     }
 
-    // The speed +1 rider: one hit of tempo when the bonus flips next
-    // turn's movement from approach-only to attacking. Only consulted
-    // when no cooldown beneficiary exists - a beneficiary rating is
-    // already >= 1, and the flip contributes at most 1 to the max.
-    if (best_beneficiary < 1 and
-        ai_movement.speedBonusWouldEnableNextTurnAttack(caster_index, game_state, weapon_type_definitions, allocator))
-    {
-        best_beneficiary = 1;
-    }
-
-    if (best_beneficiary == 0) return &.{};
+    if (best_beneficiary < 1) best_beneficiary = 1;
     return helpers.singleOption(allocator, .{ .target = null, .priority = best_beneficiary + 1 });
 }
 

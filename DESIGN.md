@@ -5344,17 +5344,12 @@ the game cheating):
   cantrips/enchantments fire this turn - a future stun cantrip or stun
   enchantment slots in automatically). No live beneficiary → the
   enchantment's own fallback gate (stone form: the end-of-turn heal,
-  rating 1 below full health; rushes: the speed flip - the +1 speed
-  applies to exactly the next move step (a duration-2 cast survives one
-  turn_start tick; the second ends the effect before that move), and
-  rates 1, one hit of tempo, when it flips that turn's movement from
-  unable-to-attack to able: `ai_movement.speedBonusWouldEnableNextTurnAttack`,
-  a reachable-tiles differential - the candidates are exactly the tiles
-  `enemy_turn_move` can walk to, so a wall between rates 0 - with the
-  damaging reach counting skills at cooldown <= 1
-  (`ai_threat.computeMaxDamageRangeForNextTurn`: the turn_start tick
-  readies them before the move runs); never cast early on a beneficiary
-  that rates 0). The plan is re-derived after every cast in the re-evaluation
+  rating 1 below full health; never cast early on a beneficiary that
+  rates 0 - EXCEPT rushes, whose fallback is the ALWAYS-CAST floor:
+  duration 5 == cooldown 5, so the effect is permanent uptime (one move
+  step lapses per cycle - the old instance expires at the turn_start
+  before the recast) and the recast is its own justification, rating
+  max(1, best beneficiary) + 1). The plan is re-derived after every cast in the re-evaluation
   loop, so an enchantment's rating self-corrects as the plan changes.
 - **The virtual-effect sim differential (reaches, bull form).** When the enhanced field GATES whether casts are possible
   (range/radius gate target availability; distance gates collision

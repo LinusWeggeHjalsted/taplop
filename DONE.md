@@ -449,6 +449,7 @@ working rules).
 - [Player name removal - the save carries no identity](#player-name-removal---the-save-carries-no-identity)
 - [The hand-off run's world-map return - mid-run map exclusion + abort-and-return](#the-hand-off-runs-world-map-return---mid-run-map-exclusion--abort-and-return)
 - [That Which Rushes speed-flip rating - the AI values the next-turn speed bonus](#that-which-rushes-speed-flip-rating---the-ai-values-the-next-turn-speed-bonus)
+- [That Which Rushes: duration 5 (permanent uptime) + the always-cast floor; the speed-flip rating reverted](#that-which-rushes-duration-5-permanent-uptime--the-always-cast-floor-the-speed-flip-rating-reverted)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25576,3 +25577,36 @@ reworked skill contract test (howl + spinblade beneficiaries unchanged
 at 2 and 3, adjacent-no-beneficiary still no-cast, the flip-only corridor
 rating 2, the gapped corridor no-cast, the spinblade-at-cd-1 flip vs
 cd-2 no-flip). 1158 tests pass.
+
+## That Which Rushes: duration 5 (permanent uptime) + the always-cast floor; the speed-flip rating reverted
+
+Author decision, one commit after the speed-flip rating landed: with
+duration 2 the skill was a one-move-step tempo rider, but raising
+`skill_duration` to 5 (matching the 5 cooldown) makes the effect
+PERMANENT UPTIME instead - the cooldown comes back exactly as the old
+instance expires (5 turn_start ticks each), with one move step lapsing
+per cycle (the old instance's end_effect fires at the recast turn's
+start, before the move; the fresh instance covers the next four moves).
+That reframes the AI question entirely: "would the +1 speed help next
+turn?" is moot when the bonus is (essentially) always on - the recast
+is its own justification.
+
+The settle: revert the flip machinery wholesale (`git checkout` of the
+pre-commit `ai_movement.zig` + `ai_threat.zig` - the reachable-tiles
+differential, the cooldown<=1 next-turn reach, and their tests never
+had another consumer), and replace the rating's no-fallback gate with
+an ALWAYS-CAST floor: `aiOptions` now returns max(1, best cooldown
+beneficiary) + 1 whenever the skill is off cooldown - the floor keeps
+the uptime cycle unbroken, the +1 keeps it firing before the
+cooldown-bearing casts it enhances, and the beneficiary scan is pure
+ordering now (a stale one costs nothing but a turn of ordering, not the
+cast). DESIGN's enhancement-enchantment bullet carries the
+always-cast-floor exception wording; the previous DONE entry above is
+the (now-superseded) history of the flip design.
+
+Tests: the skill contract test reworked - howl/spinblade beneficiary
+cases unchanged (2, 3), the no-beneficiary case flips from no-cast to
+always-cast (priority 2), a new on-cooldown guard case (no options),
+and the three flip fixtures (corridor flip / gapped wall / cd-1 reach)
+deleted with the machinery. 1156 tests pass (the two ai_movement flip
+tests removed with the revert).
