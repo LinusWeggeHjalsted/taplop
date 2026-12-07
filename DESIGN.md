@@ -543,7 +543,7 @@ halo masks, the baked-arrow hover rim (the same halo-mask class over
 the arrow's rasterized silhouette), the spriteless panel-button hover
 rect, and the stroked
 `.solid_rect` branch = the inventory multi-salvage drag region + the editor
-Select tool's icon of the tile highlight) read weakly over busy art. They
+Select tool's icon) read weakly over busy art. They
 all draw through one fragment shader (`backend.zig`, the spriteLodSnapBias
 pattern): the default batch shader (texel × tint) plus a diagonal
 marching-stripe flip between the incoming tint (theme `lightest` at every

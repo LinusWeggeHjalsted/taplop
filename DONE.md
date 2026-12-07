@@ -451,6 +451,7 @@ working rules).
 - [That Which Rushes speed-flip rating - the AI values the next-turn speed bonus](#that-which-rushes-speed-flip-rating---the-ai-values-the-next-turn-speed-bonus)
 - [That Which Rushes: duration 5 (permanent uptime) + the always-cast floor; the speed-flip rating reverted](#that-which-rushes-duration-5-permanent-uptime--the-always-cast-floor-the-speed-flip-rating-reverted)
 - [Armor stat display order - health first everywhere, one order source](#armor-stat-display-order---health-first-everywhere-one-order-source)
+- [Select tool icon unified - the campaign editor's centered square across all three tool palettes](#select-tool-icon-unified---the-campaign-editors-centered-square-across-all-three-tool-palettes)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25646,3 +25647,34 @@ Tests: two types-level contract tests - the display-order property
 (health first + the kind's secondary second, all four armor kinds) and
 the slot/item agreement (`gearSlotStatSet` == `itemStatSet` for every
 slot's kind). 1158 tests pass.
+
+## Select tool icon unified - the campaign editor's centered square across all three tool palettes
+
+Author request: the Select tool's icon was inconsistent across the
+mission, hub, and campaign editor views; the preferred look is the
+campaign editor's - a 128x128 highlight centered in the 256px tool
+button (the first message preferred "hub + campaign", corrected
+mid-flight: the hub editor matched the MISSION look, so the campaign
+editor is the single target).
+
+Root cause: three emissions with two borrowed insets. All three draw
+the same fitted stroked square, but the mission shell and the hub
+editor inset by `tile_highlight_inset_divisor` (16 - deliberately
+mimicking the WORLD clickable-tile highlight's band position, "the
+clickable-tile highlight's look" per the old comment), while the
+campaign editor hardcoded `/ 4` - a 224px square nearly filling the
+button vs the 128px centered one. The world-highlight mimicry was the
+drift seed: the icon was never really the world highlight's contract.
+
+The settle: one shared constant, `editor_shell.select_tool_icon_
+inset_divisor` (4 - the campaign look), consumed by all three palettes
+(mission fixed-tools emission, hub bottom bar, campaign tool cell -
+the latter's hardcoded `@divFloor(fitted.width, 2 * 2)` replaced by the
+named constant). The mission/hub insets now read the icon's OWN
+geometry, not the world highlight's; a fourth editor would import the
+same constant. DESIGN's outline-class passage dropped the stale "icon
+of the tile highlight" wording.
+
+Tests: none pinned the inset geometry (only the icon's PRESENCE - the
+structure tests check for an unfilled solid_rect, which the change
+preserves); 1158 tests pass.

@@ -65,6 +65,15 @@ pub const editor_entity_frame_height: i32 = types.entity_sprite_frame_height;
 /// emission).
 const tool_graphic_tile_size: i32 = 256;
 
+/// The Select tool icon's centered square: the fitted graphic inset by
+/// this divisor per side (a 128x128 outline centered in the 256 slot
+/// cell - the campaign editor's look). Shared by all three editors' tool
+/// palettes (the mission shell here, the hub editor, the campaign
+/// editor) so the icon cannot drift apart again - the three previously
+/// carried three insets (16/16/4), and the mission/hub pair matched the
+/// WORLD highlight's band instead of each other.
+pub const select_tool_icon_inset_divisor: i32 = 4;
+
 /// Font size for the editor palette group headers ("Entities", ...).
 pub const editor_group_header_font_size: i32 = 64;
 
@@ -927,12 +936,12 @@ pub fn buildEditorBottomBar(
     // Fixed tools. The tile graphic draws at half size (the tile art is
     // busy at full cell scale).
     //
-    // Select: the clickable-tile highlight's look - an inset square
-    // outline, inset by the shared `tile_highlight_inset_divisor` (the
-    // prototype sheet's band position) with the CONSTANT outline-class
-    // stroke (types.outline_thickness, independent of the cell size). A
+    // Select: a centered square outline - the fitted graphic inset by
+    // `select_tool_icon_inset_divisor` per side (128x128 in the 256
+    // cell), with the CONSTANT outline-class stroke
+    // (types.outline_thickness, independent of the cell size). A
     // stroked solid_rect IS the outline class, so it draws through the
-    // stripe shader - the icon animates exactly like the world highlight.
+    // stripe shader - the icon animates like the world highlight.
     {
         const cell = row.next(slot_size);
         try emitEditorToolCellButton(
@@ -945,7 +954,7 @@ pub fn buildEditorBottomBar(
             active_tool,
         );
         const fitted = scaleToFit(cell, tool_graphic_tile_size, tool_graphic_tile_size);
-        const inset = @divTrunc(fitted.width, ui_element.tile_highlight_inset_divisor);
+        const inset = @divTrunc(fitted.width, select_tool_icon_inset_divisor);
         try elements.append(allocator, .{ .solid_rect = .{
             .screen_position = .{ .x = fitted.x + inset, .y = fitted.y + inset },
             .width = fitted.width - 2 * inset,

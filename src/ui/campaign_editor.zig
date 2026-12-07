@@ -647,8 +647,9 @@ pub fn buildCampaignEditorView(
             .width = ui_element.slot_size,
             .height = ui_element.slot_size,
         };
-        // The select tool: the outlined-square graphic (the mission
-        // editor's select cell).
+        // The select tool: the centered-square icon - the shared
+        // `select_tool_icon_inset_divisor` graphic (one look across the
+        // mission / hub / campaign tool palettes).
         try elements.append(allocator, .{ .button = .{
             .sprite_id = emit.button_background_sprite_id,
             .screen_position = cell.position(),
@@ -661,7 +662,7 @@ pub fn buildCampaignEditorView(
             .tooltip = .{ .header = try spanRow(allocator, text("Select")) },
         } });
         const fitted = editor_shell.scaleToFit(cell, tool_graphic_tile_size, tool_graphic_tile_size);
-        const inset = @divFloor(fitted.width, 2 * 2);
+        const inset = @divTrunc(fitted.width, editor_shell.select_tool_icon_inset_divisor);
         try elements.append(allocator, .{ .solid_rect = .{
             .screen_position = .{ .x = fitted.x + inset, .y = fitted.y + inset },
             .width = fitted.width - 2 * inset,

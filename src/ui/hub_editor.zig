@@ -109,7 +109,7 @@ pub fn buildHubEditorBottomBar(
             .tooltip = .{ .header = try spanRow(allocator, text("Select")) },
         } });
         const fitted = editor_shell.scaleToFit(cell, tool_graphic_tile_size, tool_graphic_tile_size);
-        const inset = @divTrunc(fitted.width, ui_element.tile_highlight_inset_divisor);
+        const inset = @divTrunc(fitted.width, editor_shell.select_tool_icon_inset_divisor);
         try elements.append(allocator, .{ .solid_rect = .{
             .screen_position = .{ .x = fitted.x + inset, .y = fitted.y + inset },
             .width = fitted.width - 2 * inset,
