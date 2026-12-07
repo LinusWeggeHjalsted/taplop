@@ -450,6 +450,7 @@ working rules).
 - [The hand-off run's world-map return - mid-run map exclusion + abort-and-return](#the-hand-off-runs-world-map-return---mid-run-map-exclusion--abort-and-return)
 - [That Which Rushes speed-flip rating - the AI values the next-turn speed bonus](#that-which-rushes-speed-flip-rating---the-ai-values-the-next-turn-speed-bonus)
 - [That Which Rushes: duration 5 (permanent uptime) + the always-cast floor; the speed-flip rating reverted](#that-which-rushes-duration-5-permanent-uptime--the-always-cast-floor-the-speed-flip-rating-reverted)
+- [Armor stat display order - health first everywhere, one order source](#armor-stat-display-order---health-first-everywhere-one-order-source)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25610,3 +25611,38 @@ always-cast (priority 2), a new on-cooldown guard case (no options),
 and the three flip fixtures (corridor flip / gapped wall / cd-1 reach)
 deleted with the machinery. 1156 tests pass (the two ai_movement flip
 tests removed with the revert).
+
+## Armor stat display order - health first everywhere, one order source
+
+Author request: every surface that lists an armor item's stats must
+show the main bonus (health) first, then the secondary (defense /
+damage / pickup radius / speed) - the editor inspector's entity
+gear-slot rows showed gloves damage-first while coat was health-first.
+
+The audit (every stat-listing surface):
+
+- ALREADY consistent, no change: the item tooltips (Health row before
+  the secondary for all four kinds - an existing test pins coat's),
+  the console channel's item summaries ("coat \"x\" (health 2,
+  defense 1)" - health first for all four), and the inventory icon
+  corner numbers (`emitItemStatLabels`: health bottom-left, secondary
+  bottom-right).
+- FIXED by the one list: `types.itemStatSet` listed gloves/pants/boots
+  secondary-first. Reordering it fixes every derived consumer - the
+  hub vendor/upgrade panel's stat blocks + "Upgrade {stat}" buttons
+  and the editor's item-definition/inventory-item fields.
+- FIXED by deletion: the editor inspector carried its own hand-rolled
+  `gearSlotStatSet` (the site the author noticed) - a duplicate of the
+  kind->stats mapping with its own stale order, the exact
+  hand-maintained-duplicate drift class. Deleted in favor of a new
+  `types.gearSlotStatSet`, DERIVED from `itemStatSet` over a default
+  item of the slot's kind (zero-value items are valid), so the slot
+  rows cannot drift from the item rows by construction.
+- Out of scope, verified: the gear panel's aggregate combat-stat
+  summary (player totals, not per-item) and the inspector's entity
+  base-stat fields (not gear).
+
+Tests: two types-level contract tests - the display-order property
+(health first + the kind's secondary second, all four armor kinds) and
+the slot/item agreement (`gearSlotStatSet` == `itemStatSet` for every
+slot's kind). 1158 tests pass.

@@ -6303,8 +6303,13 @@ layout + a left inspector + a right metadata sidebar:
   stats - NO retype-keeps-identity case (unlike the entity weapon
   slots); an identical pick never fires. Then the Name field + one
   numeric stat field per stat the kind carries (`itemStatSet`, clamped
-  to `itemStatMax` - the parser's own bounds, single-sourced), via the
-  shared text-field machinery (`TextFieldId.item_def_name` /
+  to `itemStatMax` - the parser's own bounds, single-sourced; the list's
+  display order - main bonus (health) first, then the kind's secondary -
+  is the ONE order source every stat listing walks: the vendor/upgrade
+  panel's stat blocks, these item fields, the inspector's slot rows via
+  the derived `gearSlotStatSet`; the tooltip rows and icon corner
+  numbers are hand-shaped per kind but follow the same health-first
+  contract), via the shared text-field machinery (`TextFieldId.item_def_name` /
   `.item_def_stat`, target `TextEditTarget.item_type` - the index rides
   the ref so a mid-edit tool switch can't retarget the commit). Event
   routing: `editor_set_item_def` carries the item FLATTENED to top level

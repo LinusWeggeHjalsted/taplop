@@ -1082,20 +1082,6 @@ fn editorInspectorEntryUnits(entry: EditorInspectorEntry) i32 {
     };
 }
 
-/// The stat fields an item kind carries, in display order (the inspector
-/// only offers these - a stat the item doesn't have commits nothing by
-/// construction).
-fn gearSlotStatSet(slot: types.GearSlot) []const types.ItemStatField {
-    return switch (slot) {
-        .main_hand, .off_hand => &.{.weapon_damage},
-        .amulet => &.{.spell_damage},
-        .coat => &.{ .health_bonus, .defense_bonus },
-        .gloves => &.{ .damage_bonus, .health_bonus },
-        .pants => &.{ .pickup_radius_bonus, .health_bonus },
-        .boots => &.{ .speed_bonus, .health_bonus },
-    };
-}
-
 fn itemStatLabel(stat: types.ItemStatField) []const u8 {
     // Lowercase-first: the label always follows its slot's name ("Coat
     // health bonus"), never standalone.
@@ -1130,7 +1116,7 @@ fn appendInspectorSlotEntries(
         .label = try std.fmt.allocPrint(allocator, "{s} name", .{slot_label}),
         .control = .{ .text = .{ .item_name = slot } },
     } });
-    for (gearSlotStatSet(slot)) |stat| {
+    for (types.gearSlotStatSet(slot)) |stat| {
         try entries.append(allocator, .{ .field = .{
             .label = try std.fmt.allocPrint(allocator, "{s} {s}", .{ slot_label, itemStatLabel(stat) }),
             .control = .{ .text = .{ .item_stat = .{ .slot = slot, .stat = stat } } },

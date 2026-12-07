@@ -2487,19 +2487,72 @@ pub fn itemStatMax(stat: ItemStatField) u32 {
     };
 }
 
-/// The stats an item kind carries, in display order (the inspector's
-/// item content offers exactly these - a stat the kind doesn't carry
-/// commits nothing by construction). A skill tome carries none.
+/// The stats an item kind carries, in display order: the main bonus
+/// (health) first, then the item-specific secondary (defense / damage /
+/// pickup radius / speed). Every surface that lists an item's stats
+/// walks this list - the vendor/upgrade panel's stat blocks, the editor
+/// inspector's item fields - so the order is decided HERE, once (the
+/// standalone-icon labels and tooltip rows are hand-shaped per kind but
+/// follow the same health-first contract). A skill tome carries none.
 pub fn itemStatSet(item: Item) []const ItemStatField {
     return switch (item) {
         .weapon => &.{.weapon_damage},
         .amulet => &.{.spell_damage},
         .coat => &.{ .health_bonus, .defense_bonus },
-        .gloves => &.{ .damage_bonus, .health_bonus },
-        .pants => &.{ .pickup_radius_bonus, .health_bonus },
-        .boots => &.{ .speed_bonus, .health_bonus },
+        .gloves => &.{ .health_bonus, .damage_bonus },
+        .pants => &.{ .health_bonus, .pickup_radius_bonus },
+        .boots => &.{ .health_bonus, .speed_bonus },
         .skill_tome => &.{},
     };
+}
+
+/// The stats a gear slot's items carry, in the same display order -
+/// derived from `itemStatSet` over a default item of the slot's kind (one
+/// order source; no parallel list to drift). pub: the editor inspector's
+/// slot rows are the consumer - slot-keyed, not item-keyed, because the
+/// slot can be empty when its rows are built.
+pub fn gearSlotStatSet(slot: GearSlot) []const ItemStatField {
+    return switch (slot) {
+        .main_hand, .off_hand => itemStatSet(.{ .weapon = .{} }),
+        .amulet => itemStatSet(.{ .amulet = .{} }),
+        .coat => itemStatSet(.{ .coat = .{} }),
+        .gloves => itemStatSet(.{ .gloves = .{} }),
+        .pants => itemStatSet(.{ .pants = .{} }),
+        .boots => itemStatSet(.{ .boots = .{} }),
+    };
+}
+
+test "itemStatSet: every armor kind lists the main bonus (health) first" {
+    // The display-order contract every stat listing walks (vendor /
+    // upgrade panel blocks, editor item fields): health first, then the
+    // kind's single secondary.
+    const armor_cases = [_]struct { item: Item, secondary: ItemStatField }{
+        .{ .item = .{ .coat = .{} }, .secondary = .defense_bonus },
+        .{ .item = .{ .gloves = .{} }, .secondary = .damage_bonus },
+        .{ .item = .{ .pants = .{} }, .secondary = .pickup_radius_bonus },
+        .{ .item = .{ .boots = .{} }, .secondary = .speed_bonus },
+    };
+    for (armor_cases) |case| {
+        const stats = itemStatSet(case.item);
+        try std.testing.expectEqual(@as(usize, 2), stats.len);
+        try std.testing.expectEqual(ItemStatField.health_bonus, stats[0]);
+        try std.testing.expectEqual(case.secondary, stats[1]);
+    }
+}
+
+test "gearSlotStatSet: agrees with itemStatSet for every slot's kind" {
+    const slot_items = [_]struct { slot: GearSlot, item: Item }{
+        .{ .slot = .main_hand, .item = .{ .weapon = .{} } },
+        .{ .slot = .off_hand, .item = .{ .weapon = .{} } },
+        .{ .slot = .amulet, .item = .{ .amulet = .{} } },
+        .{ .slot = .coat, .item = .{ .coat = .{} } },
+        .{ .slot = .gloves, .item = .{ .gloves = .{} } },
+        .{ .slot = .pants, .item = .{ .pants = .{} } },
+        .{ .slot = .boots, .item = .{ .boots = .{} } },
+    };
+    for (slot_items) |case| {
+        try std.testing.expectEqualSlices(ItemStatField, itemStatSet(case.item), gearSlotStatSet(case.slot));
+    }
 }
 
 /// A palette item type's field value as the text-input widget shows it
