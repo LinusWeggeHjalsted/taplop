@@ -1505,7 +1505,7 @@ test "validateSavedCampaign: the file-level findings popup + the clean success" 
     try testing.expectEqualStrings("Campaign validated - no findings", toast.text);
 }
 
-test "saveCampaignEditor: an official-origin campaign forks - fresh identity, whole-dir carry, no shadow" {
+test "saveCampaignEditor: an official-origin campaign COPIES - kept identity, whole-dir carry, no shadow" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
     var harness = Harness.init(backing.allocator());
@@ -1533,15 +1533,17 @@ test "saveCampaignEditor: an official-origin campaign forks - fresh identity, wh
     const official_campaign_uuid = try arena.dupe(u8, opened.campaign_uuid);
     const official_hub_uuid = try arena.dupe(u8, opened.hubs[0].uuid);
 
-    // The save FORKS: a fresh campaign identity + dir, never the official
-    // path.
+    // The save COPIES to the collection, KEEPING the identity (the
+    // D-keep rule): same campaign uuid, a dir under campaigns/ built
+    // from it - never the official shipped path.
     _ = campaign_editor_io.saveCampaignEditor(&history);
     try testing.expect(history.session.pending_error == null);
     const campaign_memo = campaign_editor_io.campaignSaveMemoFor(&history, types.campaign_save_memo_handle).?;
     const fork_dir = try arena.dupe(u8, campaign_memo.dir);
     const fork_uuid = try arena.dupe(u8, campaign_memo.uuid);
     try testing.expect(!std.mem.eql(u8, fork_dir, official_campaign_dir));
-    try testing.expect(!std.mem.eql(u8, fork_uuid, official_campaign_uuid));
+    try testing.expect(std.mem.startsWith(u8, fork_dir, "campaigns/"));
+    try testing.expectEqualStrings(official_campaign_uuid, fork_uuid);
 
     // No shadow: the official campaign's own dir stays embedded-only.
     try testing.expect(!file_source_mod.persistentFileExists(
@@ -1562,15 +1564,15 @@ test "saveCampaignEditor: an official-origin campaign forks - fresh identity, wh
         ));
     }
 
-    // The hub forked: a fresh uuid + canonical dir, hub.txt under it
-    // carrying the minted identity.
+    // The hub COPIED: the KEPT uuid + canonical dir, hub.txt under it
+    // carrying the kept identity.
     const hub_memo_raw = campaign_editor_io.campaignSaveMemoFor(&history, 0).?;
     // Snapshot into the test arena: the reopen below clears the session
     // memos (freeing their backing strings) - the assertion must not
     // read freed bytes.
     const hub_memo_uuid = try arena.dupe(u8, hub_memo_raw.uuid);
     const hub_memo_dir = try arena.dupe(u8, hub_memo_raw.dir);
-    try testing.expect(!std.mem.eql(u8, hub_memo_uuid, official_hub_uuid));
+    try testing.expectEqualStrings(official_hub_uuid, hub_memo_uuid);
     const fork_hub_txt = try harness.file_source.readFile(
         arena,
         try std.fmt.allocPrint(arena, "{s}/hubs/{s}/hub.txt", .{ fork_dir, hub_memo_dir }),
@@ -1583,14 +1585,15 @@ test "saveCampaignEditor: an official-origin campaign forks - fresh identity, wh
         );
     }
 
-    // Every mission forked with its files carried: fresh uuids (none of
-    // the official mission uuids), levels + player.txt re-created under
-    // the minted dirs, and the hub's Exits reference the MINTED uuids.
-    // Memo lookups ride the mission's own HANDLE (the mint order is
-    // hubs-then-missions - never a hand-counted index).
+    // Every mission COPIED with its files carried: the KEPT uuids
+    // (exactly the official mission uuids), levels + player.txt +
+    // validation replays re-created under the copy's dirs, and the
+    // hub's Exits reference the kept uuids. Memo lookups ride the
+    // mission's own HANDLE (the resolution order is hubs-then-missions
+    // - never a hand-counted index).
     for (opened.missions) |official_mission| {
         const mission_memo = campaign_editor_io.campaignSaveMemoFor(&history, official_mission.handle).?;
-        try testing.expect(!std.mem.eql(u8, mission_memo.uuid, official_mission.uuid));
+        try testing.expectEqualStrings(official_mission.uuid, mission_memo.uuid);
         const mission_dir_path = try std.fmt.allocPrint(
             arena,
             "{s}/missions/{s}",
@@ -1610,7 +1613,7 @@ test "saveCampaignEditor: an official-origin campaign forks - fresh identity, wh
         );
         try testing.expect(std.mem.indexOf(u8, mission_txt, mission_memo.uuid) != null);
     }
-    // The forked hub.txt references the MINTED uuids of exactly the
+    // The copied hub.txt references the KEPT uuids of exactly the
     // missions whose exit markers live in that hub (derived from the
     // hub's own grid - only its own exits can appear in its file).
     for (opened.hubs[0].grid.exit_placements) |placement| {
@@ -1673,16 +1676,16 @@ test "saveCampaignEditor: an official-origin campaign forks - fresh identity, wh
     try testing.expectEqualStrings(hub_memo_uuid, fork_editor.hubs[0].uuid);
 }
 
-test "campaignImportDir: an official-origin campaign imports into the minted fork dir; a local campaign into its own" {
+test "campaignImportDir: an official-origin campaign imports into the copy-to-be dir; a local campaign into its own" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
     var harness = Harness.init(backing.allocator());
     const arena = backing.allocator();
     const campaign_editor_io = @import("campaign_editor/io.zig");
 
-    // The official-origin campaign: the import dir is a freshly minted
-    // fork (never the official path), stable across calls (the memo), and
-    // the effective dir follows it.
+    // The official-origin campaign: the import dir is the copy-to-be
+    // target (never the official path), stable across calls (the memo),
+    // and the effective dir follows it.
     var history = harness.newHistory(null);
     runToIdle(&history);
     event_push.pushPlayerAction(
@@ -3259,7 +3262,7 @@ test "saveHubEditor: the drill-in save self-serves a fresh campaign's identity (
     try testing.expectEqualStrings("Campaign saved", saved_toast.text);
 }
 
-test "saveHubEditor: an official-origin hub save forks (the root carry) and the later full save heals it" {
+test "saveHubEditor: an official-origin hub save COPIES (the root carry) and the later full save completes it" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
     var harness = Harness.init(backing.allocator());
@@ -3285,9 +3288,9 @@ test "saveHubEditor: an official-origin hub save forks (the root carry) and the 
     const opened = history.current_state.campaign_editor orelse return error.TestUnexpectedResult;
     const official_hub_uuid = try arena.dupe(u8, opened.hubs[0].uuid);
 
-    // The hub-only save FORKS instead of refusing (the old gate): a
-    // fresh campaign identity + the root carry, the hub minted under it,
-    // the official dir never shadowed.
+    // The hub-only save self-serves the COPY instead of refusing (the
+    // old gate): the campaign identity KEPT + the copy dir + the root
+    // carry, the hub copied under it, the official dir never touched.
     event_push.pushPlayerAction(
         &history.current_state,
         .{ .open_hub_editor = .{
@@ -3318,7 +3321,7 @@ test "saveHubEditor: an official-origin hub save forks (the root carry) and the 
     const hub_memo = campaign_editor_io.campaignSaveMemoFor(&history, opened.hubs[0].handle).?;
     const hub_uuid = try arena.dupe(u8, hub_memo.uuid);
     const hub_dir = try arena.dupe(u8, hub_memo.dir);
-    try testing.expect(!std.mem.eql(u8, hub_uuid, official_hub_uuid));
+    try testing.expectEqualStrings(official_hub_uuid, hub_uuid);
     try testing.expect(file_source_mod.persistentFileExists(
         &harness.file_source,
         try std.fmt.allocPrint(arena, "{s}/hubs/{s}/hub.txt", .{ fork_dir, hub_dir }),
@@ -3330,10 +3333,10 @@ test "saveHubEditor: an official-origin hub save forks (the root carry) and the 
     // The fork is unlisted until its first full save (no campaign.txt).
     try testing.expectEqual(@as(usize, 0), (try harness.file_source.listCampaigns(arena)).len);
 
-    // The later FULL save heals the fork: campaign.txt lands, every
-    // mission forks with a fresh identity, the drilled hub KEEPS its
+    // The later FULL save completes the copy: campaign.txt lands, every
+    // mission copies with its KEPT identity, the drilled hub KEEPS its
     // hub-save identity (the memo wins), and the rewritten hub.txt
-    // references the forked missions.
+    // references the kept missions.
     _ = campaign_editor_io.saveCampaignEditor(&history);
     try testing.expect(history.session.pending_error == null);
     try testing.expect(file_source_mod.persistentFileExists(
@@ -3349,9 +3352,9 @@ test "saveHubEditor: an official-origin hub save forks (the root carry) and the 
     );
     for (opened.missions) |official_mission| {
         const mission_memo = campaign_editor_io.campaignSaveMemoFor(&history, official_mission.handle).?;
-        try testing.expect(!std.mem.eql(u8, mission_memo.uuid, official_mission.uuid));
+        try testing.expectEqualStrings(official_mission.uuid, mission_memo.uuid);
     }
-    // The rewritten hub.txt references the MINTED uuids of exactly the
+    // The rewritten hub.txt references the KEPT uuids of exactly the
     // missions whose exit markers live in the drilled hub (derived from
     // the hub's own grid - only its own exits can appear in its file).
     for (opened.hubs[0].grid.exit_placements) |placement| {
@@ -3962,7 +3965,7 @@ test "mission editor hand-off save: campaign-context ctrl+S writes into the camp
     _ = editor_handlers_mod;
 }
 
-test "mission editor hand-off save: an official-origin campaign forks at the hand-off save" {
+test "mission editor hand-off save: an official-origin campaign COPIES (kept identity) at the hand-off save" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
     var harness = Harness.init(backing.allocator());
@@ -4004,11 +4007,12 @@ test "mission editor hand-off save: an official-origin campaign forks at the han
     );
     runToIdle(&history);
 
-    // The hand-off save FORKS: a fresh campaign identity (the official
-    // dir is embedded + read-only), the root carry lands the opened
-    // dir's files under the fork (derived set - background PNGs when
-    // shipped), and the mission re-homes with a FRESH uuid (the
-    // official identity never shadows - the campaign-editor fork rule).
+    // The hand-off save COPIES: the campaign identity KEPT (the
+    // official dir is embedded + read-only), the copy dir under
+    // campaigns/, the root carry lands the opened dir's files under
+    // the copy (derived set - background PNGs when shipped), and the
+    // mission re-homes with its KEPT uuid (the D-keep rule - a copy is
+    // the same work).
     const saved_dir = mission_io.saveEditorMission(&history);
     try testing.expect(saved_dir != null);
     try testing.expect(history.session.pending_error == null);
@@ -4028,7 +4032,7 @@ test "mission editor hand-off save: an official-origin campaign forks at the han
         ));
     }
     const mission_memo = campaign_editor_io.campaignSaveMemoFor(&history, official_mission.handle).?;
-    try testing.expect(!std.mem.eql(u8, mission_memo.uuid, official_uuid));
+    try testing.expectEqualStrings(official_uuid, mission_memo.uuid);
     try testing.expect(std.mem.startsWith(u8, saved_dir.?, try std.fmt.allocPrint(
         arena,
         "{s}/missions/",
@@ -4441,6 +4445,75 @@ test "saveCampaignEditor: hub and mission dirs follow their current names (cosme
     try testing.expect(file_source_mod.persistentFileExists(history.file_source, mission_new_dir ++ "/mission.txt"));
     try testing.expect(file_source_mod.persistentFileExists(history.file_source, hub_new_dir ++ "/hub.txt"));
     try testing.expect(file_source_mod.persistentFileExists(history.file_source, campaign_dir ++ "/campaign.txt"));
+}
+
+test "saveCampaignEditor: a hand-placed MIRROR saves in place - the one open data/ write, never a copy" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+    const arena = backing.allocator();
+    const campaign_editor_io = @import("campaign_editor/io.zig");
+    const file_source_mod = @import("file_source.zig");
+
+    // A hand-placed mirror of the official campaign: the shipped
+    // campaign.txt re-created at the official's own shipped path via RAW
+    // dir writes (never FileSource.writeFile - a mirror is installed by
+    // hand; the raw handle is how the file_source tests simulate one).
+    const official_campaign_dir = test_harness.officialCampaignDir(arena);
+    const campaign_bytes = harness.file_source.readEmbeddedFile(
+        arena,
+        try std.fmt.allocPrint(arena, "{s}/campaign.txt", .{official_campaign_dir}),
+    ) catch @panic("failed to read the official campaign.txt");
+    harness.file_source.persistent_dir.createDirPath(
+        harness.file_source.io,
+        official_campaign_dir,
+    ) catch @panic("failed to create the mirror campaign dir");
+    harness.file_source.persistent_dir.writeFile(harness.file_source.io, .{
+        .sub_path = try std.fmt.allocPrint(arena, "{s}/campaign.txt", .{official_campaign_dir}),
+        .data = campaign_bytes,
+    }) catch @panic("failed to write the mirror campaign.txt");
+
+    var history = harness.newHistory(null);
+    runToIdle(&history);
+    // The open addresses the OFFICIAL dir (the browser row's dir); the
+    // reads hit the MIRROR (persistent-first at the shipped path).
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .open_campaign_editor = .{
+            .campaign_dir = official_campaign_dir,
+        } },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    try testing.expect(history.session.pending_error == null);
+
+    const saved_dir = campaign_editor_io.saveCampaignEditor(&history) orelse return error.SaveFailed;
+    try testing.expect(history.session.pending_error == null);
+
+    // The save landed IN PLACE - the mirror's own path (the writeFile
+    // mirror gate's one open data/ write), reported as the saved dir and
+    // never a copy in campaigns/: the collection stays empty. (No
+    // campaign memo is APPENDED for an in-place save - the memo list
+    // holds redirect targets only; effectiveCampaignDir falls back to
+    // the opened dir, which is the same path.)
+    try testing.expectEqualStrings(official_campaign_dir, saved_dir);
+    try testing.expect(file_source_mod.persistentFileExists(
+        &harness.file_source,
+        try std.fmt.allocPrint(arena, "{s}/campaign.txt", .{official_campaign_dir}),
+    ));
+    const local_campaigns = try harness.file_source.listCampaigns(arena);
+    defer file_source_mod.freeCampaigns(arena, local_campaigns);
+    try testing.expectEqual(@as(usize, 0), local_campaigns.len);
+
+    // The mirror keeps its identity (campaign.txt carries the official
+    // uuid - the same work, overridden in place).
+    const saved_txt = harness.file_source.readFile(
+        arena,
+        try std.fmt.allocPrint(arena, "{s}/campaign.txt", .{official_campaign_dir}),
+    ) catch return error.CouldNotReadMirrorCampaign;
+    const opened = history.current_state.campaign_editor.?;
+    const uuid_needle = try std.fmt.allocPrint(arena, "campaign_uuid {s}", .{opened.campaign_uuid});
+    try testing.expect(std.mem.indexOf(u8, saved_txt, uuid_needle) != null);
 }
 
 test "mission hand-off save: an in-place campaign's table references the persisted mission in the same save" {

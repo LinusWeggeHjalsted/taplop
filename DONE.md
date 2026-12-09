@@ -455,6 +455,8 @@ working rules).
 - [Campaign identity: uuid mint collisions on web release - the counter seed fix](#campaign-identity-uuid-mint-collisions-on-web-release---the-counter-seed-fix)
 - [Campaign identity: the name-driven hub/mission dir tidy](#campaign-identity-the-name-driven-hubmission-dir-tidy)
 - [Campaign identity: the addressing split, read side - official content at its shipped path](#campaign-identity-the-addressing-split-read-side---official-content-at-its-shipped-path)
+- [Campaign identity: the bridge drop + the mirror-edit write policy](#campaign-identity-the-bridge-drop--the-mirror-edit-write-policy)
+- [Campaign identity: official-origin saves COPY, keeping the identity (the D-keep settle)](#campaign-identity-official-origin-saves-copy-keeping-the-identity-the-d-keep-settle)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25843,3 +25845,50 @@ now misses cleanly); the mirror-gate test walks
 non-campaign + collection paths closed, a file squatting the dir name
 closed - the panic side of the gate is the no-expectPanics convention,
 the bool helper is the tested core). All 1161 tests pass.
+
+## Campaign identity: official-origin saves COPY, keeping the identity (the D-keep settle)
+
+Slice 5, the last of the copy-to-local settle - and the reversal of the
+mint-on-fork rule (DONE.md, "mint-on-fork settled"; the user's call,
+motivated by the whole redesign: a copy is the same work, and the
+hand-promotion-to-mirror flow requires kept identity). Saving
+official-origin content now lands at `campaigns/<uuid>_<name>` with
+EVERY uuid kept - campaign, hubs, missions - with the canonical
+`<uuid>_<name>` dirs (for unrenamed content those EQUAL the official's
+own dir names, so the copy's content-relative paths match the
+official's and the carried validation replays certify by construction,
+the content hash being location-independent since slice 3). The
+standalone mission editor's official-mission save keeps the same rule
+(`missions/<kept-uuid>_<name>`). Minting remains only for genuinely
+fresh content. The in-place branch now covers BOTH a local campaign and
+a hand-placed MIRROR (the official's shipped path, persistent - the
+save writes the mirror in place, the writeFile gate's one open data/
+write; the campaign-root tidy never renames a mirror into the
+collection).
+
+The trap the flip surfaced: the whole-dir carry gates compared DIR
+NAMES ("minted dir differs from state dir") - under D-keep the copy's
+canonical dir name EQUALS the official's, so a name comparison would
+skip the carry and ship level-less copies. The gates now compare the
+CAMPAIGN ROOTS (the copy target vs the opened dir - always different
+for a copy, always equal in place). En route, the campaign-level
+mint/copy gained the `campaigns/` root through the shared
+appendIdentityMemo (the first refactor silently dropped the prefix -
+caught by the round-trip test's startsWith assertion, the belt doing
+its job), and the memo churn under D-keep (every save re-resolves
+through the state uuid + current name, replacing the memo slot) taught
+one test to snapshot before the second save.
+
+Tests: the four fork-expectation tests flipped to kept-identity
+contracts (campaign copy, hub drill-in, hand-off, standalone mission);
+a NEW contract test pins the mirror in-place save (the raw-dir mirror
+install, the save reporting the shipped path as the saved dir, the
+collection staying empty, the identity kept - and the no-appended-memo
+rule for in-place saves). Console-drive verification (native, scratch
+dir): the official Polpat saved -> `campaigns/617898a6-..._Polpat`
+with every uuid the official's own (campaign + 5 hubs + 5 missions),
+the copy reopening clean through the Local tab with the kept identity.
+The author loop is now explicit: shipped content is authored in the
+repo tree; the game never writes anything that plays as official, and
+the author's persistent `campaigns/` copy is just another local
+campaign. All 1162 tests pass.

@@ -175,13 +175,15 @@ pub fn saveEditorMission(history: *GameStateHistory) ?[]const u8 {
     const scratch = history.current_arena.allocator();
     const durable = history.backing_allocator;
 
-    // 1. Resolve the uuid: opened-from-disk (a persistent origin) → in
-    //    memory; OFFICIAL-ORIGIN (the opened content exists only embedded
-    //    - an official mission) → a fresh mint, so saving forks it as a
-    //    new work instead of re-using the official identity (the official
-    //    campaign's mission table, clone records, and leaderboard keys
-    //    stay the original's); saved this session → the memo; else mint
-    //    (the write-only rule - the minted value never enters GameState).
+    // 1. Resolve the uuid: opened-from-disk (a persistent origin - a
+    //    local mission or a hand-placed MIRROR at the shipped path) → in
+    //    memory, in place; OFFICIAL-ORIGIN (the opened content exists
+    //    only embedded) → the identity is KEPT, the D-keep copy rule (a
+    //    copy is the same work, never a remint - the canonical dir
+    //    built below lands it in missions/ under its own name, and the
+    //    records keyed to the uuid stay the work's); saved this session
+    //    → the memo; else mint (the write-only rule - the minted value
+    //    never enters GameState).
     var uuid: []const u8 = &.{};
     if (editor.mission.uuid.len > 0) {
         const origin_mission_txt = std.fmt.allocPrint(
@@ -192,6 +194,9 @@ pub fn saveEditorMission(history: *GameStateHistory) ?[]const u8 {
         if (file_source_mod.persistentFileExists(history.file_source, origin_mission_txt)) {
             uuid = editor.mission.uuid;
         }
+    }
+    if (uuid.len == 0 and editor.mission.uuid.len > 0) {
+        uuid = editor.mission.uuid;
     }
     if (uuid.len == 0) {
         if (history.session.editor_saved_mission) |saved| uuid = saved.uuid;

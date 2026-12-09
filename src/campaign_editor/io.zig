@@ -3,9 +3,9 @@
 //! campaign's missions/ - the campaign owns a snapshot; later edits to
 //! the original do not propagate, by design) + the mission identity read
 //! (uuid + name for the duplicate check + the entry event) + the save
-//! projection (3e). SAVING OFFICIAL CONTENT FORKS: content that exists
+//! projection (3e). SAVING OFFICIAL CONTENT COPIES: content that exists
 //! only in the embedded map gets a fresh identity + a new dir at save
-//! (the whole-dir carry re-creates its files under the fork) - the
+//! (the whole-dir carry re-creates its files under the copy) - the
 //! editor never shadows shipped content; the only persistent shadow of
 //! official content is one installed by hand. Input-layer side effects
 //! (the mission save/export class): never recorded as events, never
@@ -133,8 +133,8 @@ pub fn copyMissionIntoCampaign(
 
 /// Copy every FILE directly inside `source_dir` (no recursion - both
 /// tiers: the persistent scan + the embedded map) to the same name under
-/// `destination_dir`. The FORK save's whole-dir carry: an official-origin
-/// save re-creates the opened content's files under the fork dir -
+/// `destination_dir`. The COPY save's whole-dir carry: an official-origin
+/// save re-creates the opened content's files under the copy dir -
 /// everything the save does not itself write fresh (levels, player.txt,
 /// custom art, the campaign root's background). A file the source tiers
 /// cannot read is skipped; a failed write fails the carry (the caller
@@ -151,11 +151,11 @@ fn copyDirFiles(
     // `listDirFiles`). Each copy reads through `readFile`, which resolves
     // the same tiers, so the listing and the byte source can't disagree.
     // A listing failure aborts the carry (the save surfaces its popup) -
-    // an unreadable source dir is already fatal for the forked copy.
+    // an unreadable source dir is already fatal for the copy.
     // `exclude_name` drops one file from the carry: the hub-only save
     // excludes campaign.txt (the full save may carry it - its fresh
     // write lands on top immediately; the hub save has no such write,
-    // so a carried one would make the fork LIST under a stale graph,
+    // so a carried one would make the copy LIST under a stale graph,
     // breaking the no-campaign.txt-means-unlisted rule).
     const file_names = history.file_source.listDirFiles(allocator, source_dir) catch return false;
     defer file_source_mod.freeDirFiles(allocator, file_names);
@@ -188,7 +188,7 @@ fn copyOneDirFile(
 }
 
 /// Resolve the campaign's identity for the save: the session memo (a
-/// fork minted earlier this session), else the state's uuid (a loaded
+/// copy minted earlier this session), else the state's uuid (a loaded
 /// LOCAL campaign - the official-origin check below), else a fresh mint
 /// (memo'd). Returns the uuid + the content dir.
 fn resolveCampaignIdentity(
@@ -197,7 +197,7 @@ fn resolveCampaignIdentity(
     editor: types.CampaignEditor,
 ) types.CampaignSaveMemo {
     // The MEMO wins over the state identity (LAST-WINS): a minted
-    // identity (a fork from a prior save this session) is the session's
+    // identity (a copy from a prior save this session) is the session's
     // current one - the state still carries the original's identity (a
     // side effect never mutates replayed state), so state-first
     // precedence would keep writing the original forever. The memos are
@@ -209,12 +209,13 @@ fn resolveCampaignIdentity(
     }
     if (latest) |memo| return memo;
     if (editor.campaign_uuid.len > 0) {
-        // OFFICIAL-ORIGIN check: the state identity is honored only
-        // when the opened campaign exists in the persistent tier.
-        // Content that lives only in the embedded map is official -
-        // saving it FORKS (a fresh identity + dir below; the
-        // campaign-dir carry in saveCampaignEditor re-creates its
-        // root files) so the editor never shadows shipped content.
+        // IN-PLACE check: the state identity is honored when the opened
+        // campaign exists in the persistent tier at its addressing root -
+        // a local campaign, or a hand-placed MIRROR of official content
+        // (the data/ path; saves then write the mirror in place, the
+        // writeFile mirror gate's one open data/ write). Content that
+        // lives only in the embedded map is official-origin: saving COPIES
+        // it to the collection, keeping the identity (below).
         const campaign_txt_path = std.fmt.allocPrint(
             allocator,
             "{s}/campaign.txt",
@@ -229,23 +230,24 @@ fn resolveCampaignIdentity(
             };
         }
     }
-    const uuid = generateCampaignUuid(history, allocator);
-    const sanitized = sanitizeNameForDir(editor.campaign_name, allocator);
-    const dir = std.fmt.allocPrint(allocator, "campaigns/{s}_{s}", .{ uuid, sanitized }) catch
-        @panic("failed to format campaign dir");
-    const memo = types.CampaignSaveMemo{
-        .handle = types.campaign_save_memo_handle,
-        .uuid = uuid,
-        .dir = dir,
-    };
-    appendCampaignSaveMemo(history, memo);
-    return memo;
+    if (editor.campaign_uuid.len > 0) {
+        // Official-origin: COPY TO LOCAL, KEEPING the identity (the
+        // D-keep rule - a copy is the same work, never a remint: the
+        // records keyed to the uuid stay the work's, and the copy's
+        // canonical dir name equals the official's own, so the copy's
+        // content-relative paths match and the carried validation
+        // replays certify by construction). The opened dir's files are
+        // re-created under the copy by the caller's whole-dir carry.
+        return copyContentIdentity(history, allocator, types.campaign_save_memo_handle, editor.campaign_uuid, editor.campaign_name, "campaigns");
+    }
+    // Genuinely fresh content (no state identity): the one minting path.
+    return mintContentIdentity(history, allocator, types.campaign_save_memo_handle, editor.campaign_name, "campaigns");
 }
 
 /// The campaign dir this session's campaign-level writes belong to: the
-/// save memo's dir once a fork has been minted (an official-origin
+/// save memo's dir once a copy target exists (an official-origin
 /// campaign's first save or import), else the state's opened dir. The
-/// background scan reads here, so a forked session offers the FORK's
+/// background scan reads here, so a copied session offers the COPY's
 /// art, not the opened original's.
 pub fn effectiveCampaignDir(history: *GameStateHistory, editor: types.CampaignEditor) []const u8 {
     if (campaignSaveMemoFor(history, types.campaign_save_memo_handle)) |memo| return memo.dir;
@@ -274,8 +276,8 @@ pub fn campaignMissionSaveTarget(
     mission: types.CampaignMissionEdit,
 ) ?CampaignMissionSave {
     const campaign_memo = resolveCampaignIdentity(history, allocator, campaign);
-    // The official-origin / fresh fork's root carry, minus campaign.txt
-    // (a carried one would make the fork LIST under the opened
+    // The official-origin / fresh copy's root carry, minus campaign.txt
+    // (a carried one would make the copy LIST under the opened
     // campaign's stale graph - the hub save's rule).
     if (!std.mem.eql(u8, campaign_memo.dir, campaign.campaign_dir)) {
         const carried_campaign_txt = std.fmt.allocPrint(
@@ -315,7 +317,7 @@ pub fn campaignMissionSaveTarget(
 /// memo-aware computation - a RECORDED handler must never read the
 /// session memos, so the resolved path rides the open event's payload
 /// instead, the open_editor mission_path precedent): the campaign's
-/// effective dir (the save memo's fork target when one exists, else
+/// effective dir (the save memo's copy target when one exists, else
 /// the opened dir) + the mission's resolved dir (the memo's when one
 /// exists, else the state dir). Null for a FRESH mission (no uuid, no
 /// memo - the fresh-template branch; a full save that materialized
@@ -339,8 +341,8 @@ pub fn campaignMissionEditorPath(
 
 /// The campaign dir an import copies INTO: this session's save target.
 /// A local campaign imports into its own dir; an official-origin
-/// campaign mints the fork identity HERE (the memo carries to the later
-/// save - the fork dir materializes piecemeal and stays invisible to the
+/// campaign self-serves its copy target HERE (the memo carries to the
+/// later save - the copy dir materializes piecemeal and stays invisible to the
 /// campaign browser until its campaign.txt lands at save, since a dir
 /// without a readable campaign.txt never lists).
 pub fn campaignImportDir(
@@ -352,10 +354,10 @@ pub fn campaignImportDir(
 }
 
 /// Where a content entry's files live + where this session's saves put
-/// them - the fork check's roots.
+/// them - the copy check's roots.
 const ContentOrigin = struct {
     /// The opened campaign's dir - the state identity's root, and the
-    /// fork carry's copy SOURCE.
+    /// copy carry's file SOURCE.
     opened_campaign_dir: []const u8,
     /// This session's save target (the campaign memo's dir) - the
     /// in-place existence check + the carry's DESTINATION root.
@@ -368,13 +370,14 @@ const ContentOrigin = struct {
 
 /// Resolve one hub's/mission's uuid + canonical dir for the save. The
 /// session MEMO (LAST-WINS) first - a minted identity from a prior save
-/// this session (fresh content or an official-origin fork) is the
+/// this session (fresh content or an official-origin copy) is the
 /// session's current one. Then the state identity (loaded content),
 /// honored only when the content exists in this session's save target:
-/// a local campaign's own dir, or a fork dir the import already copied
+/// a local campaign's own dir, or a copy dir the import already filled
 /// into. Official-origin state content (its files only embedded, under
-/// the OPENED dir) FORKS - a fresh uuid + canonical dir; the save caller
-/// detects the fork and carries the opened dir's files under it. Fresh
+/// the OPENED dir) COPIES - the KEPT uuid + canonical dir; the save
+/// caller detects the copy (the campaign roots differ) and carries the
+/// opened dir's files under it. Fresh
 /// content carries neither state identity nor files: a plain mint
 /// (memo'd - repeated saves reuse it).
 fn resolveContentIdentity(
@@ -405,11 +408,16 @@ fn resolveContentIdentity(
                 .dir = allocator.dupe(u8, state_dir) catch @panic("failed to dupe dir"),
             };
         }
-        // Official-origin state content: mint below - the save caller
-        // detects the fork (the minted dir differs from the state dir)
-        // and carries the opened dir's files under it.
+        // Official-origin state content: KEEP the identity (the
+        // D-keep rule) - the canonical dir is the KEPT uuid + the
+        // current name, which for unrenamed content equals the
+        // official's own dir name (the caller's carry gate therefore
+        // compares campaign roots, not dir names). Carried validation
+        // replays certify the copy by construction.
+        return copyContentIdentity(history, allocator, handle, state_uuid, name, "");
     }
-    return mintContentIdentity(history, allocator, handle, name);
+    // Genuinely fresh content (no state identity): the one minting path.
+    return mintContentIdentity(history, allocator, handle, name, "");
 }
 
 fn mintContentIdentity(
@@ -417,11 +425,44 @@ fn mintContentIdentity(
     allocator: std.mem.Allocator,
     handle: u32,
     name: []const u8,
+    root_prefix: []const u8,
 ) types.CampaignSaveMemo {
     const uuid = generateCampaignUuid(history, allocator);
+    return appendIdentityMemo(history, allocator, handle, uuid, name, root_prefix);
+}
+
+/// The D-keep copy: the identity is the STATE's (official-origin
+/// content), the dir is the canonical `<uuid>_<name>` form of it.
+fn copyContentIdentity(
+    history: *GameStateHistory,
+    allocator: std.mem.Allocator,
+    handle: u32,
+    state_uuid: []const u8,
+    name: []const u8,
+    root_prefix: []const u8,
+) types.CampaignSaveMemo {
+    const uuid = allocator.dupe(u8, state_uuid) catch @panic("failed to dupe copied content uuid");
+    return appendIdentityMemo(history, allocator, handle, uuid, name, root_prefix);
+}
+
+/// One memo shape for both identity paths: the canonical
+/// `<root_prefix>/<uuid>_<name>` dir (`root_prefix` empty for
+/// campaign-internal hubs/missions, "campaigns" for the campaign root).
+fn appendIdentityMemo(
+    history: *GameStateHistory,
+    allocator: std.mem.Allocator,
+    handle: u32,
+    uuid: []const u8,
+    name: []const u8,
+    root_prefix: []const u8,
+) types.CampaignSaveMemo {
     const sanitized = sanitizeNameForDir(name, allocator);
-    const dir = std.fmt.allocPrint(allocator, "{s}_{s}", .{ uuid, sanitized }) catch
-        @panic("failed to format content dir");
+    const dir = if (root_prefix.len > 0)
+        (std.fmt.allocPrint(allocator, "{s}/{s}_{s}", .{ root_prefix, uuid, sanitized }) catch
+            @panic("failed to format content dir"))
+    else
+        (std.fmt.allocPrint(allocator, "{s}_{s}", .{ uuid, sanitized }) catch
+            @panic("failed to format content dir"));
     const memo = types.CampaignSaveMemo{ .handle = handle, .uuid = uuid, .dir = dir };
     appendCampaignSaveMemo(history, memo);
     return memo;
@@ -539,9 +580,9 @@ pub fn saveCampaignEditor(
 
     const campaign_memo = resolveCampaignIdentity(history, allocator, editor);
 
-    // The campaign-root carry (the fork's own files - the background PNG
+    // The campaign-root carry (the copy's own files - the background PNG
     // + anything else at the campaign root): when the save target is NOT
-    // the opened dir (a minted fork - official-origin content, or a fresh
+    // the opened dir (a copy target - official-origin content, or a fresh
     // campaign), the opened dir's direct files re-create under the target
     // once; the fresh campaign.txt write below lands on top. Gated on
     // the target lacking campaign.txt, so repeated saves skip it.
@@ -579,13 +620,18 @@ pub fn saveCampaignEditor(
         const memo = resolveContentIdentity(history, allocator, mission_origin, mission.handle, mission.uuid, mission.dir, mission.name);
         mission_ids.append(allocator, memo.uuid) catch @panic("failed to collect mission uuid");
         mission_dirs.append(allocator, memo.dir) catch @panic("failed to collect mission dir");
-        // The official-origin fork's whole-dir carry: re-create the
-        // opened mission dir's files (levels, player.txt, art) under the
-        // minted dir; the fresh mission.txt write below lands on top.
-        // Detected as a minted dir differing from a NON-EMPTY state dir
-        // (fresh missions mint too, but carry nothing - they were never
-        // on disk).
-        if (mission.uuid.len > 0 and mission.dir.len > 0 and !std.mem.eql(u8, memo.dir, mission.dir)) {
+        // The official-origin COPY's whole-dir carry: re-create the
+        // opened mission dir's files (levels, player.txt, art,
+        // validation replays) under the copy; the fresh mission.txt
+        // write below lands on top. Gated on the campaign roots (the
+        // copy's canonical dir name EQUALS the official's under D-keep,
+        // so a dir-name comparison would skip the carry; an in-place
+        // campaign - or a mirror save - carries nothing, its files are
+        // already at the target). Fresh missions (no state dir) carry
+        // nothing - they were never on disk.
+        if (mission.uuid.len > 0 and mission.dir.len > 0 and
+            !std.mem.eql(u8, campaign_memo.dir, editor.campaign_dir))
+        {
             const carry_source = std.fmt.allocPrint(allocator, "{s}/missions/{s}", .{ editor.campaign_dir, mission.dir }) catch
                 @panic("failed to build mission carry source");
             defer allocator.free(carry_source);
@@ -593,7 +639,7 @@ pub fn saveCampaignEditor(
                 @panic("failed to build mission carry destination");
             defer allocator.free(carry_destination);
             if (!copyDirFiles(history, allocator, carry_source, carry_destination, null)) {
-                surfaceSaveError(history, "failed to carry the opened mission's files into the fork");
+                surfaceSaveError(history, "failed to carry the opened mission's files into the copy");
                 return null;
             }
         }
@@ -610,9 +656,12 @@ pub fn saveCampaignEditor(
         const memo = resolveContentIdentity(history, allocator, hub_origin, hub.handle, hub.uuid, hub.dir, hub.name);
         hub_ids.append(allocator, memo.uuid) catch @panic("failed to collect hub uuid");
         hub_dirs.append(allocator, memo.dir) catch @panic("failed to collect hub dir");
-        // The hub fork's whole-dir carry (custom decoration art living
-        // in the hub dir; hub.txt itself is written fresh below).
-        if (hub.uuid.len > 0 and hub.dir.len > 0 and !std.mem.eql(u8, memo.dir, hub.dir)) {
+        // The hub copy's whole-dir carry (custom decoration art living
+        // in the hub dir; hub.txt itself is written fresh below). Same
+        // root-comparison gate as the mission loop above.
+        if (hub.uuid.len > 0 and hub.dir.len > 0 and
+            !std.mem.eql(u8, campaign_memo.dir, editor.campaign_dir))
+        {
             const carry_source = std.fmt.allocPrint(allocator, "{s}/hubs/{s}", .{ editor.campaign_dir, hub.dir }) catch
                 @panic("failed to build hub carry source");
             defer allocator.free(carry_source);
@@ -620,7 +669,7 @@ pub fn saveCampaignEditor(
                 @panic("failed to build hub carry destination");
             defer allocator.free(carry_destination);
             if (!copyDirFiles(history, allocator, carry_source, carry_destination, null)) {
-                surfaceSaveError(history, "failed to carry the opened hub's files into the fork");
+                surfaceSaveError(history, "failed to carry the opened hub's files into the copy");
                 return null;
             }
         }
@@ -829,7 +878,7 @@ pub fn saveCampaignEditor(
     {
         if (history.file_source.renameDir(campaign_memo.dir, canonical_dir)) |_| {
             saved_dir = canonical_dir;
-            // The session continues under the RENAMED dir (the fork
+            // The session continues under the RENAMED dir (the copy
             // memo's rule: the state still carries the original dir, so
             // the memo carries the rename forward - last-wins).
             appendCampaignSaveMemo(history, .{
@@ -840,8 +889,8 @@ pub fn saveCampaignEditor(
         } else |_| {} // collision / platform failure: keep the old dir
     }
 
-    // The session continues under the SAVED identity (a fork's saves hit
-    // the fork; a rename's too) - the memo carries it; ALSO the browser
+    // The session continues under the SAVED identity (a copy's saves hit
+    // the copy; a rename's too) - the memo carries it; ALSO the browser
     // lists need a rescan next open (they rescan on open anyway).
     // A save otherwise reads as silence (the screen does not change);
     // the toast is the confirmation. A caller that continues into a
@@ -891,7 +940,7 @@ fn writeCampaignGraphFile(
 /// editor - the mission dir landed orphaned while the table kept
 /// referencing the DELETED edge; the campaign only became consistent at
 /// the next full save). Gated on the IN-PLACE rule: the save landed in
-/// the campaign's OPENED, listed dir. A minted fork stays invisible -
+/// the campaign's OPENED, listed dir. A copy target stays invisible -
 /// no campaign.txt until the full save (the root-carry rule's
 /// complement - `campaignMissionSaveTarget` carries everything EXCEPT
 /// campaign.txt).
@@ -1144,8 +1193,8 @@ pub fn saveHubEditor(history: *GameStateHistory) void {
     // disk, and otherwise MINTS + memos a fresh identity right here -
     // so a hub-only save never gates on a prior full save. A fresh or
     // official-origin campaign gets the root carry (the full save's
-    // own fork carry, same helper); writeFile mkdir-p materializes the
-    // target dirs. The fork's transient hub.txt may reference mission
+    // own copy carry, same helper); writeFile mkdir-p materializes the
+    // target dirs. The copy's transient hub.txt may reference mission
     // uuids that resolve only under the opened original - inert: a
     // campaign dir without campaign.txt never lists, and the next full
     // save rewrites the file with the resolved identities.
@@ -1161,7 +1210,7 @@ pub fn saveHubEditor(history: *GameStateHistory) void {
         if (!file_source_mod.persistentFileExists(history.file_source, carried_campaign_txt)) {
             // campaign.txt is excluded (the carry's exclude_name contract):
             // this save writes no campaign.txt, so a carried one would
-            // make the fork LIST under the opened campaign's stale graph
+            // make the copy LIST under the opened campaign's stale graph
             // (art files are the carry's real job - the background).
             if (!copyDirFiles(history, allocator, editor.campaign_dir, campaign_memo.dir, "campaign.txt")) {
                 surfaceSaveError(history, "failed to carry the opened campaign's files into the new campaign dir");
@@ -1262,7 +1311,7 @@ pub fn saveHubEditor(history: *GameStateHistory) void {
 /// Export the edited campaign as a .zip (the campaign editor's
 /// options-menu Export Campaign button - button-only, no keybind): FULL
 /// SAVE first (the settled order - the bundle is always the current
-/// state; the save also forks official-origin content into a persistent
+/// state; the save also copies official-origin content into a persistent
 /// dir, so the walk below reads everything from one persistent tree),
 /// then bundle EVERY file under the campaign dir (recursive - campaign
 /// root + hubs/ + missions/ + all bundled art; the archive names are

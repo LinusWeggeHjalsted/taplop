@@ -8967,7 +8967,7 @@ test "the validation stats screen: info populated, personal best captured, manua
     try testing.expect(!history.session.validation_replay_overwrite_offered);
 }
 
-test "editor save: an official mission forks - a fresh identity, the original untouched" {
+test "editor save: an official mission COPIES - the identity kept, the original untouched" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
     var harness = Harness.init(backing.allocator());
@@ -9021,12 +9021,12 @@ test "editor save: an official mission forks - a fresh identity, the original un
     runToIdle(&history);
     try testing.expect(history.session.pendingError() == null);
 
-    // The save FORKED: a fresh standalone identity (never the official
-    // uuid - the official campaign's mission table, clone records, and
-    // leaderboard keys stay the original's) in the top-level missions/
-    // namespace.
+    // The save COPIED: the identity KEPT (the D-keep rule - a copy is
+    // the same work; the official campaign's mission table, clone
+    // records, and leaderboard keys are the work's), re-homed in the
+    // top-level missions/ namespace under its own canonical name.
     const saved = history.session.editor_saved_mission.?;
-    try testing.expect(!std.mem.eql(u8, saved.uuid, official_uuid));
+    try testing.expectEqualStrings(official_uuid, saved.uuid);
     const fork_dir = try arena.dupe(u8, saved.dir_path);
     try testing.expect(std.mem.startsWith(u8, fork_dir, "missions/"));
     const fork_mission_txt = try harness.file_source.readFile(
@@ -9061,17 +9061,26 @@ test "editor save: an official mission forks - a fresh identity, the original un
                 try testing.expectEqualStrings(official_mission_dir, entry.dir);
             }
         }
+        // The copy lives in the missions/ namespace with the SAME uuid -
+        // the two namespaces resolve independently (the official scan
+        // never sees it; the official table still names the embedded
+        // original).
         try testing.expect(found_official);
     }
 
-    // A second save reuses the fork (the memo - no identity churn).
+    // A second save is stable: the same kept identity, the same copy
+    // dir (the D-keep branch re-resolves through the state uuid + the
+    // current name - same values, a fresh memo slot; the first memo's
+    // strings are freed by the replacement, so snapshot before it).
+    const first_uuid = try arena.dupe(u8, saved.uuid);
+    const first_dir_path = try arena.dupe(u8, saved.dir_path);
     input_handlers.handleAnytimeInput(&history, .{
         .save_editor_mission = true,
     }, null, .{ .x = 0, .y = 0 }, &.{});
     runToIdle(&history);
     const second_save = history.session.editor_saved_mission.?;
-    try testing.expectEqualStrings(saved.uuid, second_save.uuid);
-    try testing.expectEqualStrings(fork_dir, second_save.dir_path);
+    try testing.expectEqualStrings(first_uuid, second_save.uuid);
+    try testing.expectEqualStrings(first_dir_path, second_save.dir_path);
 }
 
 test "Tab chords: the mission editor cycles the fixed tools + the expanded groups' tools" {

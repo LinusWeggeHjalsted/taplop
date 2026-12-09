@@ -76,7 +76,7 @@ next session meets it as a surprise instead of a known.
   - [The graph model](#the-graph-model)
   - [Content identity (uuids everywhere; SUPERSEDES the names-as-references settle)](#content-identity-uuids-everywhere-supersedes-the-names-as-references-settle)
   - [Uuid→dir resolution (scan-based loading)](#uuiddir-resolution-scan-based-loading)
-  - [The editor save model (in-place identity, official-origin forks)](#the-editor-save-model-in-place-identity-official-origin-forks)
+  - [The editor save model (in-place identity, official-origin copies)](#the-editor-save-model-in-place-identity-official-origin-copies)
   - [File formats (each change bumps its per-type file_format_version)](#file-formats-each-change-bumps-its-per-type-fileformatversion)
   - [Campaign content paths (the addressing root carries the namespace)](#campaign-content-paths-the-addressing-root-carries-the-namespace)
   - [The map coordinate model](#the-map-coordinate-model)
@@ -3651,12 +3651,13 @@ never asks for a uuid by hand.
   immutable); dir name = storage (arbitrary, never referenced); display
   name = label (just a field, freely editable, may collide).
 - **Minting policy**: rename-in-place NEVER re-mints (the uuid is the
-  identity); an OFFICIAL-ORIGIN save DOES mint a fresh uuid (the fork
-  rule - saving shipped content creates a new work; see The editor save
-  model). Copy-at-pick campaign imports KEEP
-  the uuid (settled): an import is the same authored work, and the
-  records that key on the uuid - leaderboards, clone records,
-  personal bests - persist across an import into a campaign. A
+  identity); an OFFICIAL-ORIGIN save KEEPS the uuid (the D-keep settle -
+  a copy is the same work, never a remint; see The editor save model).
+  Copy-at-pick campaign imports KEEP the uuid (the same rule): an
+  import is the same authored work, and the records that key on the
+  uuid - leaderboards, clone records, personal bests - persist across
+  an import into a campaign. Minting remains only for genuinely fresh
+  content (a new mission/hub/campaign's first save). A
   duplicate-uuid import into a campaign already containing that
   mission is REFUSED (the picker grays out / annotates
   already-in-campaign missions; the editor never creates same-uuid
@@ -3713,7 +3714,7 @@ Loading resolves uuids to directories by SCANNING, never by convention:
   re-scans. `PlayerData` references identity only (`current_campaign_uuid`,
   `current_hub` as uuid) - never storage.
 
-### The editor save model (in-place identity, official-origin forks)
+### The editor save model (in-place identity, official-origin copies)
 
 Name is just a field: the editor's metadata sidebar edits it, save
 persists it into the content file, and nothing else happens - no
@@ -3722,34 +3723,41 @@ dissolves the deferred hub-rename question ("rewrite references vs
 no rename in v1"): rename is free, for all three content kinds.
 
 - **The save target is the content's existing dir** when the identity
-  exists AND the content is persistent (the opened campaign's
-  campaign.txt / the opened mission's mission.txt reachable in the
-  persistent tier - `FileSource.persistentFileExists`): a rename-save
-  writes the same files with a new `name` field, same dir, same uuid. A
-  NEW dir is created when identity is genuinely new - a fresh
-  mission/hub/campaign's first save (mint) or an OFFICIAL-ORIGIN fork
-  (next bullet).
-- **Saving official content FORKS** (the identity model's one rule
-  everywhere): state identity naming content that exists ONLY embedded
-  is ignored at save - the campaign mints a fresh uuid +
-  `campaigns/<uuid>_<name>` dir, every hub + mission mints fresh
-  identity too (a fork is fully new identity: no shared clone records
-  or leaderboard keys with the originals), and a WHOLE-DIR CARRY
-  re-creates the opened content's files under the fork (levels,
-  player.txt, custom art, the campaign root's background PNG) - the
-  fresh config writes land on top. The mission editor holds the same
-  rule over its opened mission: an official mission saves as a fresh
-  standalone identity in `missions/` (the editor state holds the
-  content, so no carry is needed). The fork identity is memoized like
-  every mint (stable across the session's saves); a session that saves
-  nothing writes nothing. The import path mints the fork EARLY
+  exists AND the content is persistent at its addressing root (the
+  opened campaign's campaign.txt / the opened mission's mission.txt
+  reachable in the persistent tier - a local campaign in `campaigns/`,
+  or a hand-placed MIRROR at the official's shipped `data/` path, which
+  the save then edits in place - the writeFile mirror gate's one open
+  `data/` write): a rename-save writes the same files with a new
+  `name` field, same dir, same uuid.
+- **Saving official content COPIES, keeping the identity** (the D-keep
+  settle - a copy is the same work, never a remint): state identity
+  naming content that exists ONLY embedded lands at
+  `campaigns/<uuid>_<name>` with the uuid KEPT, every hub + mission
+  keeping its uuid with the canonical `<uuid>_<name>` dir (for
+  unrenamed content that EQUALS the official's own dir name, so the
+  copy's content-relative paths match and the carried validation
+  replays certify by construction), and a WHOLE-DIR CARRY re-creates
+  the opened content's files under the copy (levels, player.txt,
+  custom art, validation replays, the campaign root's background PNG)
+  - the fresh config writes land on top. The copy never shadows the
+  official (the collection namespace cannot reach shipped content -
+  Uuid→dir resolution); records stay keyed to the work's identity,
+  which is what the hand-promotion-to-mirror flow requires (a promoted
+  copy's bytes AND identity must match the official's for the override
+  to be coherent). The mission editor holds the same rule over its
+  opened mission: an official mission saves into `missions/` under its
+  kept uuid + own canonical name (the editor state holds the content,
+  so no carry is needed). The copy target is memoized (stable across
+  the session's saves); a session that saves nothing writes nothing.
+  The import path resolves the copy target EARLY
   (`campaignImportDir`) so an official-origin campaign's imports copy
-  into the fork-to-be dir (a dir without a readable campaign.txt never
-  lists, so the half-born fork stays invisible until saved); the
+  into the copy-to-be dir (a dir without a readable campaign.txt never
+  lists, so the half-born copy stays invisible until saved); the
   background scan + every other campaign-dir consumer read the
-  EFFECTIVE dir (`effectiveCampaignDir` - the memo's fork, else the
+  EFFECTIVE dir (`effectiveCampaignDir` - the memo's copy, else the
   opened dir). Net effect: the only persistent shadow of official
-  content is one installed by hand.
+  content is a mirror installed by hand.
 - **Cosmetic dir tidy on save**: if the dir's name doesn't match
   `<uuid>_<current_name>` and the target name is free, the dir is
   renamed in passing (after the config writes succeed - content is the
@@ -4485,7 +4493,7 @@ as their own screen-gated family.
     fresh or official-origin campaign mints + memos its identity AT
     the hub save (the official-origin root carry rides the same
     helper the full save uses, minus campaign.txt - a carried one
-    would make the fork LIST under the opened campaign's stale
+    would make the copy LIST under the opened campaign's stale
     graph; writeFile mkdir-p materializes the dirs), so there is no
     "save the campaign first" gate. A campaign dir without
     campaign.txt stays unlisted in the browsers until the first
