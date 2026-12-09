@@ -453,6 +453,7 @@ working rules).
 - [Armor stat display order - health first everywhere, one order source](#armor-stat-display-order---health-first-everywhere-one-order-source)
 - [Select tool icon unified - the campaign editor's centered square across all three tool palettes](#select-tool-icon-unified---the-campaign-editors-centered-square-across-all-three-tool-palettes)
 - [Campaign identity: uuid mint collisions on web release - the counter seed fix](#campaign-identity-uuid-mint-collisions-on-web-release---the-counter-seed-fix)
+- [Campaign identity: the name-driven hub/mission dir tidy](#campaign-identity-the-name-driven-hubmission-dir-tidy)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25716,3 +25717,38 @@ was the actual repro. All 1159 tests pass.
 This is the standalone-bug half of the user's web report; the fork
 reminting/shadowing behavior itself is the addressing-split redesign
 (tracked in TODO → Level Editor → campaign identity & shadowing).
+
+## Campaign identity: the name-driven hub/mission dir tidy
+
+The user's third report: a local mission dir still named
+`[uuid]_New Mission` while the mission's name is "Pebble Coast" (their
+local Polpat copy). Root cause: the cosmetic dir tidy in
+`saveCampaignEditor` compared the STATE dir against the RESOLVED
+(memo) dir - always equal for in-place content - so a rename never
+triggered it. Only the campaign ROOT tidy computed the canonical
+`<uuid>_<current_name>` dir; a mission/hub renamed after its first
+save kept its birth dir forever. The old tidy block was effectively
+dead code for its documented purpose (DESIGN said "if the dir's name
+doesn't match `<uuid>_<current_name>` and the target name is free,
+the dir is renamed in passing" - only the root obeyed).
+
+The fix: both loops now compute the canonical dir from the resolved
+uuid + CURRENT name and rename in passing (after the config writes;
+a collision keeps the old dir - the root tidy's rule), and - the part
+the dead-code version never needed - the memo CARRIES the rename
+(last-wins), so the session's later saves (hand-off, hub-only, full)
+keep writing the new dir. Without that, the next save would resolve
+the stale memo, mkdir-p the old dir, and duplicate the uuid across
+dirs.
+
+Tests: the real-world repro shape driven through the REAL open path
+(a local campaign whose mission.txt says "Pebble Coast" under a
+`_New Mission` dir, a hub.txt "Old Hub" under `_Alpha Hub`) - the
+save renames both, the memo follows, a second save stays in place.
+The map-rename tail of the hand-off test pinned the OLD no-rename
+behavior and flipped to assert the rename (the dir follows the map's
+new name; the documented design, not the bug). En route fixture
+lesson: seed test campaigns at their CANONICAL dir name or the root
+tidy relocates the whole tree mid-test, and hub fixtures need the
+proven-loadable `.!` Layout shape or the hub loads nameless. All
+1160 tests pass.

@@ -440,15 +440,6 @@ work:
   coherent). The author loop rides the same rules as everyone: shipped
   content is authored in the repo tree; the game never writes anything
   that plays as official. Slices:
-  - [ ] 2. The name-driven hub/mission dir tidy: the cosmetic tidy in
-        `saveCampaignEditor` only fires when the memo dir differs from
-        the state dir - always equal for in-place content - so a
-        renamed mission's dir NEVER follows its name (repro'd: a local
-        mission dir still `<uuid>_New Mission` under mission name
-        "Pebble Coast"). Only the campaign ROOT tidy computes the
-        canonical `<uuid>_<current_name>` dir. Fix: the hub/mission
-        tidies compute it too (rename in passing, target-free check,
-        collision keeps the old name - the root tidy's rule).
   - [ ] 3. The addressing split, read side: official campaigns addressed
         at `data/campaigns/<dir>/...` (browser Official rows, editor
         opens, runtime campaign load, hub/mission uuid scans with

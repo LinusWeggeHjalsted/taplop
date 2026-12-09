@@ -3936,9 +3936,16 @@ test "mission editor hand-off save: campaign-context ctrl+S writes into the camp
     );
     runToIdle(&history);
     _ = campaign_editor_io.saveCampaignEditor(&history);
+    // The map rename also moved the DIR (the cosmetic tidy): the
+    // mission's dir follows its current name - the memo carries it.
+    const renamed_mission_dir = try std.fmt.allocPrint(
+        arena,
+        "{s}/missions/{s}_Map Rename",
+        .{ campaign_dir, mission_uuid },
+    );
     const mission_txt = try harness.file_source.readFile(
         arena,
-        try std.fmt.allocPrint(arena, "{s}/mission.txt", .{saved_dir.?}),
+        try std.fmt.allocPrint(arena, "{s}/mission.txt", .{renamed_mission_dir}),
     );
     {
         const sections = try parser.parseConfigFile(mission_txt, arena, &parser.mission_sections);
@@ -3946,6 +3953,12 @@ test "mission editor hand-off save: campaign-context ctrl+S writes into the camp
         try testing.expectEqualStrings("Map Rename", loaded.name);
         try testing.expectEqualStrings(mission_uuid, loaded.uuid);
     }
+    const renamed_memo = campaign_editor_io.campaignSaveMemoFor(&history, 3).?;
+    try testing.expectEqualStrings(mission_uuid, renamed_memo.uuid);
+    try testing.expectEqualStrings(
+        try std.fmt.allocPrint(arena, "{s}_Map Rename", .{mission_uuid}),
+        renamed_memo.dir,
+    );
     _ = editor_handlers_mod;
 }
 
@@ -4310,6 +4323,124 @@ test "saveCampaignEditor: the campaign root follows the campaign name (cosmetic 
     try testing.expectEqualStrings("campaigns/99999999-8888-7777-6666-000000000000_Other Name", collision_saved);
     try testing.expect(file_source_mod.persistentFileExists(history2.file_source, colliding_dir ++ "/campaign.txt"));
     try testing.expect(file_source_mod.persistentFileExists(history2.file_source, "campaigns/99999999-8888-7777-6666-000000000000_Other Name/campaign.txt"));
+}
+
+test "saveCampaignEditor: hub and mission dirs follow their current names (cosmetic dir tidy)" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+    const arena = backing.allocator();
+    const campaign_editor_io = @import("campaign_editor/io.zig");
+    const file_source_mod = @import("file_source.zig");
+
+    // The real-world repro shape, driven through the real open path: a
+    // local campaign whose MISSION dir still says "_New Mission" while
+    // its mission.txt (and thus the editor state's name) says "Pebble
+    // Coast", and whose HUB dir says "_Alpha Hub" while its hub.txt
+    // says "Old Hub". The save must rename both dirs to the canonical
+    // `<uuid>_<current_name>` form - the old tidy compared the state dir
+    // against the memo dir (always equal for in-place content), so a
+    // rename NEVER fired and the dirs drifted from their names forever.
+    // The campaign root itself is seeded at its canonical name so the
+    // ROOT tidy stays a no-op (its rename behavior is pinned by its own
+    // test above).
+    const mission_uuid = "muuuuuu1-0000-0000-0000-000000000001";
+    const campaign_dir = "campaigns/cuuuuuu1-0000-0000-0000-000000000001_Tidy Test";
+    const hub_old_dir = campaign_dir ++ "/hubs/huuuuuu1-0000-0000-0000-000000000001_Alpha Hub";
+    const hub_new_dir = campaign_dir ++ "/hubs/huuuuuu1-0000-0000-0000-000000000001_Old Hub";
+    const mission_old_dir = campaign_dir ++ "/missions/muuuuuu1-0000-0000-0000-000000000001_New Mission";
+    const mission_new_dir = campaign_dir ++ "/missions/muuuuuu1-0000-0000-0000-000000000001_Pebble Coast";
+
+    harness.file_source.writeFile(campaign_dir ++ "/campaign.txt",
+        \\Metadata
+        \\file_format_version 5
+        \\name Tidy Test
+        \\campaign_uuid cuuuuuu1-0000-0000-0000-000000000001
+        \\start_hub huuuuuu1-0000-0000-0000-000000000001
+        \\
+        \\Hubs
+        \\hub_uuid huuuuuu1-0000-0000-0000-000000000001
+        \\position 0 0
+        \\
+        \\Missions
+        \\mission_uuid muuuuuu1-0000-0000-0000-000000000001
+        \\start_hub huuuuuu1-0000-0000-0000-000000000001
+        \\destination_hub huuuuuu1-0000-0000-0000-000000000001
+        \\
+    ) catch @panic("seed campaign write failed");
+    harness.file_source.writeFile(hub_old_dir ++ "/hub.txt",
+        \\Metadata
+        \\file_format_version 5
+        \\name Old Hub
+        \\hub_uuid huuuuuu1-0000-0000-0000-000000000001
+        \\
+        \\Layout 2
+        \\.!
+        \\..
+        \\
+    ) catch @panic("seed hub write failed");
+    harness.file_source.writeFile(mission_old_dir ++ "/mission.txt",
+        \\Metadata
+        \\file_format_version 3
+        \\mission_uuid muuuuuu1-0000-0000-0000-000000000001
+        \\name Pebble Coast
+        \\
+    ) catch @panic("seed mission write failed");
+
+    var history = harness.newHistory(null);
+    runToIdle(&history);
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .open_campaign_editor = .{
+            .campaign_dir = campaign_dir,
+        } },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    // A clean open - the fixture is valid content (a warned open would
+    // make the tidy assertions below mean something else).
+    try testing.expect(history.session.pending_error == null);
+    const opened = history.current_state.campaign_editor orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings("Old Hub", opened.hubs[0].name);
+    try testing.expectEqualStrings("Pebble Coast", opened.missions[0].name);
+    const mission_handle = opened.missions[0].handle;
+
+    _ = campaign_editor_io.saveCampaignEditor(&history) orelse {
+        if (history.session.pending_error) |error_message| {
+            std.debug.print("SAVE ERROR: {s}\n", .{error_message});
+        }
+        return error.SaveFailed;
+    };
+    try testing.expect(history.session.pending_error == null);
+
+    // Both dirs followed their current names; the old dirs are gone.
+    try testing.expect(!file_source_mod.persistentFileExists(history.file_source, mission_old_dir ++ "/mission.txt"));
+    try testing.expect(file_source_mod.persistentFileExists(history.file_source, mission_new_dir ++ "/mission.txt"));
+    try testing.expect(!file_source_mod.persistentFileExists(history.file_source, hub_old_dir ++ "/hub.txt"));
+    try testing.expect(file_source_mod.persistentFileExists(history.file_source, hub_new_dir ++ "/hub.txt"));
+    const saved_mission_txt = history.file_source.readFile(arena, mission_new_dir ++ "/mission.txt") catch
+        return error.CouldNotReadSavedMission;
+    try testing.expect(std.mem.indexOf(u8, saved_mission_txt, "name Pebble Coast") != null);
+    try testing.expect(std.mem.indexOf(u8, saved_mission_txt, mission_uuid) != null);
+
+    // The memo carries the renames (last-wins), so the session's later
+    // saves keep writing the NEW dirs - a stale memo would re-materialize
+    // the old dir and duplicate the uuid.
+    const mission_memo = campaign_editor_io.campaignSaveMemoFor(&history, mission_handle).?;
+    try testing.expectEqualStrings(
+        "muuuuuu1-0000-0000-0000-000000000001_Pebble Coast",
+        mission_memo.dir,
+    );
+    try testing.expectEqualStrings(mission_uuid, mission_memo.uuid);
+
+    // A second save stays in place: no old-dir resurrection, the new
+    // dirs keep their content, and the campaign root never moved.
+    _ = campaign_editor_io.saveCampaignEditor(&history) orelse return error.SaveFailed;
+    try testing.expect(!file_source_mod.persistentFileExists(history.file_source, mission_old_dir ++ "/mission.txt"));
+    try testing.expect(!file_source_mod.persistentFileExists(history.file_source, hub_old_dir ++ "/hub.txt"));
+    try testing.expect(file_source_mod.persistentFileExists(history.file_source, mission_new_dir ++ "/mission.txt"));
+    try testing.expect(file_source_mod.persistentFileExists(history.file_source, hub_new_dir ++ "/hub.txt"));
+    try testing.expect(file_source_mod.persistentFileExists(history.file_source, campaign_dir ++ "/campaign.txt"));
 }
 
 test "mission hand-off save: an in-place campaign's table references the persisted mission in the same save" {

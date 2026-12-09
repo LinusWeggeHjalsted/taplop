@@ -652,17 +652,6 @@ pub fn saveCampaignEditor(
             surfaceSaveError(history, "failed to write the campaign's mission file");
             return null;
         };
-        // The cosmetic dir tidy (the hub loop's mirror): a loaded dir
-        // whose resolved dir differs is renamed in passing, only when
-        // the target is free (a collision keeps the old name).
-        if (mission.dir.len > 0 and !std.mem.eql(u8, mission.dir, mission_dirs.items[mission_index])) {
-            const old_path = std.fmt.allocPrint(
-                allocator,
-                "{s}/missions/{s}",
-                .{ campaign_memo.dir, mission.dir },
-            ) catch @panic("failed to format mission tidy old path");
-            history.file_source.renameDir(old_path, mission_dir_path) catch {};
-        }
         if (mission_needs_template.items[mission_index]) {
             const default_level = history.file_source.readFile(allocator, "data/default_level.txt") catch {
                 surfaceSaveError(history, "failed to read the default level template");
@@ -677,6 +666,43 @@ pub fn saveCampaignEditor(
                 surfaceSaveError(history, "failed to write the fresh mission's default level");
                 return null;
             };
+        }
+        // The cosmetic dir tidy (the campaign ROOT tidy's rule): the
+        // dir follows the mission's CURRENT name. A resolved dir that
+        // no longer matches the canonical `<uuid>_<name>` form is
+        // renamed in passing - after the config writes (content is
+        // the truth, the rename is cosmetics), only when the target is
+        // free (a collision keeps the old dir). Fresh content is
+        // already canonical (the mint built it from the current
+        // name), so only drifted names take this. On success the memo
+        // carries the new dir (last-wins) so the session's later
+        // saves keep writing it - a stale memo would re-materialize
+        // the old dir on the next save and duplicate the uuid.
+        {
+            const canonical_dir = std.fmt.allocPrint(
+                allocator,
+                "{s}_{s}",
+                .{ mission_ids.items[mission_index], sanitizeNameForDir(mission.name, allocator) },
+            ) catch @panic("failed to format canonical mission dir");
+            if (!std.mem.eql(u8, mission_dirs.items[mission_index], canonical_dir)) {
+                const tidy_old_path = std.fmt.allocPrint(
+                    allocator,
+                    "{s}/missions/{s}",
+                    .{ campaign_memo.dir, mission_dirs.items[mission_index] },
+                ) catch @panic("failed to format mission tidy old path");
+                const tidy_new_path = std.fmt.allocPrint(
+                    allocator,
+                    "{s}/missions/{s}",
+                    .{ campaign_memo.dir, canonical_dir },
+                ) catch @panic("failed to format mission tidy new path");
+                if (history.file_source.renameDir(tidy_old_path, tidy_new_path)) |_| {
+                    appendCampaignSaveMemo(history, .{
+                        .handle = mission.handle,
+                        .uuid = mission_ids.items[mission_index],
+                        .dir = canonical_dir,
+                    });
+                } else |_| {} // collision / platform failure: keep the old dir
+            }
         }
     }
 
@@ -707,19 +733,37 @@ pub fn saveCampaignEditor(
             surfaceSaveError(history, "failed to write the campaign's hub file");
             return null;
         };
-        // The cosmetic dir tidy: a loaded dir whose name no longer
-        // matches the canonical form is renamed in passing - only when
-        // the target is free (a collision keeps the old name; the
-        // duplicate-uuid resolution handles the rest). Fresh hubs have
-        // no state dir (their canonical dir was created by the write
-        // above - nothing to tidy).
-        if (hub.dir.len > 0 and !std.mem.eql(u8, hub.dir, hub_dirs.items[hub_index])) {
-            const old_path = std.fmt.allocPrint(
+        // The cosmetic dir tidy (the mission loop's rule, the campaign
+        // ROOT tidy's shape): the dir follows the hub's CURRENT name; a
+        // resolved dir that no longer matches `<uuid>_<name>` is
+        // renamed in passing (after the config writes; a collision
+        // keeps the old dir), and the memo carries the rename so the
+        // session's later saves keep writing the new dir.
+        {
+            const canonical_dir = std.fmt.allocPrint(
                 allocator,
-                "{s}/hubs/{s}",
-                .{ campaign_memo.dir, hub.dir },
-            ) catch @panic("failed to format tidy old path");
-            history.file_source.renameDir(old_path, hub_dir_path) catch {};
+                "{s}_{s}",
+                .{ hub_ids.items[hub_index], sanitizeNameForDir(hub.name, allocator) },
+            ) catch @panic("failed to format canonical hub dir");
+            if (!std.mem.eql(u8, hub_dirs.items[hub_index], canonical_dir)) {
+                const tidy_old_path = std.fmt.allocPrint(
+                    allocator,
+                    "{s}/hubs/{s}",
+                    .{ campaign_memo.dir, hub_dirs.items[hub_index] },
+                ) catch @panic("failed to format hub tidy old path");
+                const tidy_new_path = std.fmt.allocPrint(
+                    allocator,
+                    "{s}/hubs/{s}",
+                    .{ campaign_memo.dir, canonical_dir },
+                ) catch @panic("failed to format hub tidy new path");
+                if (history.file_source.renameDir(tidy_old_path, tidy_new_path)) |_| {
+                    appendCampaignSaveMemo(history, .{
+                        .handle = hub.handle,
+                        .uuid = hub_ids.items[hub_index],
+                        .dir = canonical_dir,
+                    });
+                } else |_| {} // collision / platform failure: keep the old dir
+            }
         }
     }
 
