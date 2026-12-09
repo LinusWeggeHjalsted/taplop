@@ -2752,10 +2752,14 @@ pub fn loadHub(
 /// is minted here into the content-addressed sprite id
 /// (customStemForContentPath + `campaign_content_path`) so the render side
 /// resolves it through the standard custom-asset rule.
-/// `campaign_content_path` is the campaign dir the load resolved,
-/// content-root-relative (e.g. `campaigns/main_campaign`; a leading
-/// `data/` is also accepted and stripped by the mint); its basename lands
-/// on `Campaign.dir`. Hubs entries: `hub_uuid` is the identity (missing →
+/// `campaign_content_path` is the campaign dir the load resolved - the
+/// campaign's ADDRESSING root, carried whole on `Campaign.dir`: a local
+/// campaign resolves to `campaigns/<name>` (the player collection), an
+/// official one to `data/campaigns/<name>` (the true shipped path; a
+/// hand-placed persistent mirror at that path is the one designed
+/// override). Every hub/mission path the loading side builds interpolates
+/// it; a leading `data/` is accepted and stripped by the background
+/// mint. Hubs entries: `hub_uuid` is the identity (missing →
 /// silent skip); position is the payload (missing/unparsable → warn +
 /// drop, the NPC-entry convention).
 pub fn loadCampaign(
@@ -2771,7 +2775,7 @@ pub fn loadCampaign(
         campaign_file_format_version,
     );
     var campaign: Campaign = .{};
-    campaign.dir = dupeString(allocator, std.fs.path.basename(campaign_content_path));
+    campaign.dir = dupeString(allocator, campaign_content_path);
 
     if (findSection(sections, "Metadata")) |section| {
         if (section.entry_groups.len > 0) {
@@ -2956,7 +2960,7 @@ pub fn deriveCampaignEdges(
             if (hub.dir.len == 0) break :read_hub;
             const hub_file_path = std.fmt.allocPrint(
                 allocator,
-                "campaigns/{s}/hubs/{s}/hub.txt",
+                "{s}/hubs/{s}/hub.txt",
                 .{ campaign.dir, hub.dir },
             ) catch @panic("failed to build hub file path");
             defer allocator.free(hub_file_path);
@@ -3112,60 +3116,71 @@ pub fn deriveCampaignEdges(
 /// DESIGN → Campaigns & the Campaign Editor → Uuid→dir resolution).
 /// Returns the winning dir's basename (caller-owned), or null when no
 /// installed campaign carries the uuid. Duplicate uuids resolve
-/// latest-mtime-wins + a warning naming the winner.
+/// Resolve a campaign uuid to its addressing dir (the loading side of
+/// the uuid->dir contract; see DESIGN → Campaigns & the Campaign Editor →
+/// Uuid→dir resolution). TWO namespaces, official-first: the official
+/// namespace (`data/campaigns/` - the embedded campaigns plus a
+/// hand-placed persistent MIRROR at the same path, which shadows its
+/// embedded namesake by the read order) wins a uuid tie outright - a
+/// local copy in the collection never shadows shipped content (it is
+/// opened deliberately through the browser); the local collection
+/// (`campaigns/`) resolves uuids the official namespace does not carry.
+/// Duplicates WITHIN a namespace resolve latest-mtime-wins + the warning
+/// (a hand fork inside `campaigns/`; the mirror case is the designed
+/// shadow and stays silent). Returns the FULL content dir
+/// (`data/campaigns/<name>` or `campaigns/<name>`), caller-owned.
 pub fn resolveCampaignDir(
     file_source: *const FileSource,
     campaign_uuid: []const u8,
     allocator: std.mem.Allocator,
     warnings: ?*std.ArrayList([]const u8),
 ) ?[]const u8 {
-    const embedded_dirs = embeddedCampaignDirs(allocator);
-    defer allocator.free(embedded_dirs);
-    const resolved = file_source_mod.resolveUuidDir(
+    const official_dirs = file_source_mod.officialCampaignDirs(allocator);
+    defer {
+        for (official_dirs) |dir| allocator.free(dir);
+        allocator.free(official_dirs);
+    }
+    if (file_source_mod.resolveUuidDir(
+        file_source,
+        allocator,
+        "data/campaigns",
+        official_dirs,
+        "campaign.txt",
+        &parser.campaign_sections,
+        "campaign_uuid",
+        campaign_uuid,
+    )) |resolved| {
+        defer allocator.free(resolved.dir);
+        if (resolved.duplicate) {
+            appendWarning(
+                warnings,
+                allocator,
+                "duplicate campaign uuid '{s}': resolved to {s} (latest-updated wins; delete one of the copies to split them)",
+                .{ campaign_uuid, resolved.dir },
+            );
+        }
+        return dupeString(allocator, resolved.dir);
+    }
+    const local = file_source_mod.resolveUuidDir(
         file_source,
         allocator,
         "campaigns",
-        embedded_dirs,
+        &.{},
         "campaign.txt",
         &parser.campaign_sections,
         "campaign_uuid",
         campaign_uuid,
     ) orelse return null;
-    defer allocator.free(resolved.dir);
-    if (resolved.duplicate) {
+    defer allocator.free(local.dir);
+    if (local.duplicate) {
         appendWarning(
             warnings,
             allocator,
             "duplicate campaign uuid '{s}': resolved to {s} (latest-updated wins; delete one of the copies to split them)",
-            .{ campaign_uuid, resolved.dir },
+            .{ campaign_uuid, local.dir },
         );
     }
-    return dupeString(allocator, std.fs.path.basename(resolved.dir));
-}
-
-/// The embedded campaign dirs (the official campaigns' map keys minus
-/// the `data/` prefix + file suffix, so readConfigUuid's `dir ++
-/// config_name` rebuilds the bridge path). Runtime slicing of static map
-/// keys - the comptime-array gotcha (AGENTS → Zig Gotchas) - same shape
-/// as embeddedHubDirs. The outer slice is heap-owned; the elements are
-/// runtime slices into static key bytes - never freed individually.
-fn embeddedCampaignDirs(allocator: std.mem.Allocator) []const []const u8 {
-    var dirs: std.ArrayList([]const u8) = .empty;
-    const keys = file_source_mod.embeddedMapKeys(allocator);
-    defer allocator.free(keys);
-    for (keys) |key| {
-        if (!std.mem.startsWith(u8, key, "data/campaigns/")) continue;
-        if (!std.mem.endsWith(u8, key, "/campaign.txt")) continue;
-        const campaign_dir = key["data/".len .. key.len - "/campaign.txt".len];
-        // Campaign roots only (the same single-segment rule as
-        // isOfficialCampaignKey): the stripped key is content-root-
-        // relative ("campaigns/<name>"), so the no-slash test applies to
-        // the segment AFTER the campaigns/ prefix.
-        if (!std.mem.startsWith(u8, campaign_dir, "campaigns/")) continue;
-        if (std.mem.indexOfScalar(u8, campaign_dir["campaigns/".len..], '/') != null) continue;
-        dirs.append(allocator, campaign_dir) catch @panic("failed to append embedded campaign dir");
-    }
-    return dirs.toOwnedSlice(allocator) catch @panic("failed to own embedded campaign dirs");
+    return dupeString(allocator, local.dir);
 }
 
 /// Resolve every placed hub's storage dir (uuid -> dir) into
@@ -3181,7 +3196,7 @@ pub fn resolveCampaignHubs(
     allocator: std.mem.Allocator,
     warnings: ?*std.ArrayList([]const u8),
 ) void {
-    const hubs_dir = std.fmt.allocPrint(allocator, "campaigns/{s}/hubs", .{campaign.dir}) catch
+    const hubs_dir = std.fmt.allocPrint(allocator, "{s}/hubs", .{campaign.dir}) catch
         @panic("failed to build hubs dir path");
     defer allocator.free(hubs_dir);
     var resolved_hubs: std.ArrayList(types.CampaignHub) = .empty;
@@ -3226,21 +3241,28 @@ pub fn resolveCampaignHubs(
     campaign.hubs = resolved_hubs.toOwnedSlice(allocator) catch @panic("failed to own resolved campaign hubs slice");
 }
 
-/// The embedded campaign's hub dirs (content-root-relative), for the
-/// embedded tier of hub uuid resolution. Caller-owned.
+/// The embedded campaign's hub dirs, for the embedded tier of hub uuid
+/// resolution. `campaign_dir` is the campaign's addressing root: an
+/// official campaign (`data/campaigns/<name>`) scans the embedded keys
+/// under that very prefix and returns the dirs at their shipped paths; a
+/// LOCAL campaign has NO embedded tier (the collection namespace never
+/// reaches shipped content) and gets an empty list. The outer slice is
+/// heap-owned; the elements are runtime slices into static key bytes -
+/// never freed individually.
 fn embeddedHubDirs(campaign_dir: []const u8, allocator: std.mem.Allocator) []const []const u8 {
     var dirs: std.ArrayList([]const u8) = .empty;
-    const prefix = std.fmt.allocPrint(allocator, "data/campaigns/{s}/hubs/", .{campaign_dir}) catch
+    if (!std.mem.startsWith(u8, campaign_dir, "data/")) {
+        return dirs.toOwnedSlice(allocator) catch @panic("failed to own embedded hub dirs");
+    }
+    const prefix = std.fmt.allocPrint(allocator, "{s}/hubs/", .{campaign_dir}) catch
         @panic("failed to build embedded hubs prefix");
     defer allocator.free(prefix);
-    // The keys slice is owned (the elements are static map keys - never
-    // freed); only the outer slice is heap-owned.
     const keys = file_source_mod.embeddedMapKeys(allocator);
     defer allocator.free(keys);
     for (keys) |key| {
         if (!std.mem.startsWith(u8, key, prefix)) continue;
         if (!std.mem.endsWith(u8, key, "/hub.txt")) continue;
-        const hub_dir = key["data/".len .. key.len - "/hub.txt".len];
+        const hub_dir = key[0 .. key.len - "/hub.txt".len];
         dirs.append(allocator, hub_dir) catch @panic("failed to append embedded hub dir");
     }
     return dirs.toOwnedSlice(allocator) catch @panic("failed to own embedded hub dirs");
@@ -3284,7 +3306,7 @@ pub fn resolveCampaignMissions(
     warnings: ?*std.ArrayList([]const u8),
 ) []const types.CampaignMissionEntry {
     var entries: std.ArrayList(types.CampaignMissionEntry) = .empty;
-    const missions_dir = std.fmt.allocPrint(allocator, "campaigns/{s}/missions", .{campaign.dir}) catch
+    const missions_dir = std.fmt.allocPrint(allocator, "{s}/missions", .{campaign.dir}) catch
         @panic("failed to build missions dir path");
     defer allocator.free(missions_dir);
 
@@ -5721,7 +5743,7 @@ test "loadCampaign without name/start_hub/background/hubs defaults to empty and 
     freeCampaign(campaign, allocator);
 }
 
-test "official campaign: a saved persistent copy loads clean (shadow, not duplicate)" {
+test "official campaign: a hand-placed persistent mirror loads clean (shadow, not duplicate)" {
     const allocator = std.testing.allocator;
     var threaded_io = std.Io.Threaded.init(allocator, .{});
     defer threaded_io.deinit();
@@ -5733,22 +5755,22 @@ test "official campaign: a saved persistent copy loads clean (shadow, not duplic
     defer std.Io.Dir.cwd().deleteTree(io, scratch) catch {};
     const file_source = file_source_mod.FileSource.init(io, temp_dir);
 
-    // The save-then-load repro against REAL shipped content: materialize
+    // The hand-placed mirror against REAL shipped content: materialize
     // the official campaign's hub + mission config files into the
-    // persistent tier at the same content-relative paths (what a
-    // campaign-editor save of the official campaign produces). Loading
-    // then sees every uuid in BOTH tiers - the persistent copy must
-    // shadow the embedded original silently, not warn "duplicate".
-    // The campaign is DERIVED from the embedded map (authored content -
-    // never pinned to a name).
+    // persistent tier at the campaign's TRUE SHIPPED PATH (a
+    // hand-installed override - never a FileSource.writeFile, which
+    // rejects data/ paths on purpose). Loading the official campaign
+    // then sees every uuid in the mirror tier AND the embedded tier -
+    // the mirror must shadow its embedded namesake silently (the
+    // designed override path), not warn "duplicate". The campaign is
+    // DERIVED from the embedded map (authored content - never pinned).
     const official_campaign_dirs = file_source_mod.officialCampaignDirs(allocator);
     defer {
         for (official_campaign_dirs) |owned_dir| allocator.free(owned_dir);
         allocator.free(official_campaign_dirs);
     }
     const official_campaign_dir = official_campaign_dirs[0];
-    const official_campaign_name = std.fs.path.basename(official_campaign_dir);
-    const hub_dirs = embeddedHubDirs(official_campaign_name, allocator);
+    const hub_dirs = embeddedHubDirs(official_campaign_dir, allocator);
     defer allocator.free(hub_dirs);
     for (hub_dirs) |hub_dir| {
         const hub_txt_path = std.fmt.allocPrint(allocator, "{s}/hub.txt", .{hub_dir}) catch
@@ -5757,7 +5779,12 @@ test "official campaign: a saved persistent copy loads clean (shadow, not duplic
         const hub_txt = file_source.readFile(allocator, hub_txt_path) catch
             @panic("failed to read the embedded hub.txt");
         defer allocator.free(hub_txt);
-        file_source.writeFile(hub_txt_path, hub_txt) catch @panic("failed to write the persistent hub copy");
+        std.Io.Dir.cwd().createDirPath(io, scratch) catch @panic("failed to create scratch root");
+        if (std.fs.path.dirname(hub_txt_path)) |parent| {
+            temp_dir.createDirPath(io, parent) catch @panic("failed to create mirror hub parent dir");
+        }
+        temp_dir.writeFile(io, .{ .sub_path = hub_txt_path, .data = hub_txt }) catch
+            @panic("failed to write the mirror hub copy");
     }
     const official_missions_dir = std.fmt.allocPrint(allocator, "{s}/missions", .{official_campaign_dir}) catch
         @panic("failed to build official missions dir path");
@@ -5774,7 +5801,11 @@ test "official campaign: a saved persistent copy loads clean (shadow, not duplic
         const mission_txt = file_source.readFile(allocator, mission_txt_path) catch
             @panic("failed to read the embedded mission.txt");
         defer allocator.free(mission_txt);
-        file_source.writeFile(mission_txt_path, mission_txt) catch @panic("failed to write the persistent mission copy");
+        if (std.fs.path.dirname(mission_txt_path)) |parent| {
+            temp_dir.createDirPath(io, parent) catch @panic("failed to create mirror mission parent dir");
+        }
+        temp_dir.writeFile(io, .{ .sub_path = mission_txt_path, .data = mission_txt }) catch
+            @panic("failed to write the mirror mission copy");
     }
 
     const campaign_txt_path = std.fmt.allocPrint(allocator, "{s}/campaign.txt", .{official_campaign_dir}) catch
@@ -5872,7 +5903,7 @@ test "deriveCampaignEdges + checkCampaignGraph: derive the table, then warn per 
                 }) catch @panic("append hub");
             }
             var campaign = types.Campaign{
-                .dir = dupeString(alloc, "check"),
+                .dir = dupeString(alloc, "campaigns/check"),
                 .start_hub = dupeString(alloc, start_hub),
                 .hubs = hubs.toOwnedSlice(alloc) catch @panic("own hubs"),
             };

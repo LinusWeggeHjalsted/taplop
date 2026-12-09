@@ -390,7 +390,7 @@ test "escape: mission fail exits the mission" {
     ) catch @panic("write escape hub");
     const campaign = types.Campaign{
         .uuid = "escape-campaign-uuid",
-        .dir = "escape_fixture",
+        .dir = "campaigns/escape_fixture",
         .hubs = &.{
             .{ .uuid = "escape-hub-uuid", .dir = "escape_hub", .position = .{ .x = 0, .y = 0 } },
         },

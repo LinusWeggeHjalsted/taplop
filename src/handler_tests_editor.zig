@@ -9047,7 +9047,10 @@ test "editor save: an official mission forks - a fresh identity, the original un
     // from the shipped scan (never a pinned dir or count).
     {
         const official_campaign_dir = test_harness.officialCampaignDir(arena);
-        const official_campaign = types.Campaign{ .dir = std.fs.path.basename(official_campaign_dir) };
+        // campaign.dir is the addressing root - the official campaign's
+        // full shipped path (the embedded tier of the mission scan keys
+        // off it).
+        const official_campaign = types.Campaign{ .dir = official_campaign_dir };
         const entries = loaders.resolveCampaignMissions(official_campaign, &harness.file_source, arena, null);
         const official_mission_dirs = test_harness.officialMissionDirs(arena);
         try testing.expectEqual(official_mission_dirs.len, entries.len);

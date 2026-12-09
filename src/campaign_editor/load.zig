@@ -219,7 +219,7 @@ pub fn loadCampaignEditorIntoState(
         }
         const hub_path = std.fmt.allocPrint(
             allocator,
-            "campaigns/{s}/hubs/{s}/hub.txt",
+            "{s}/hubs/{s}/hub.txt",
             .{ campaign.dir, placed.dir },
         ) catch @panic("failed to allocate hub.txt path");
         const hub_sections = blk: {

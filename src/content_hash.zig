@@ -49,8 +49,14 @@ pub const ContentHash = [32]u8;
 /// Canonicalization: the file set is sorted lexicographically by path. Each
 /// file is fed into the hash as a path-prefixed entry - `<path>\n` then the
 /// raw bytes - so two files with identical content but different paths
-/// contribute differently. No line-ending normalization (our files are
-/// authored consistently); tighten only if cross-platform drift shows up.
+/// contribute differently. The path is the CONTENT-RELATIVE one (any
+/// leading `data/` stripped): official content is addressed at its shipped
+/// `data/` path, but its hash must equal the same content's hash under the
+/// collection addressing - a save-a-copy's carried replay certifies the
+/// copy, a hand-placed mirror certifies identically to the embedded
+/// original, and a shipped replay's recorded hash stays valid across the
+/// addressing split. No line-ending normalization (our files are authored
+/// consistently); tighten only if cross-platform drift shows up.
 ///
 /// `player.txt` is OPTIONAL - official missions ship one, but its absence is
 /// a normal state (editor playtest loads it lazily). A missing optional file
@@ -121,10 +127,17 @@ pub fn computeMissionHash(
 
     var hasher = Sha256.init(.{});
     for (paths.items) |path| {
-        // Path prefix: the path itself, then a newline separator. This
-        // ensures files with identical content but different paths hash
-        // differently, and the separator avoids path/bytes ambiguity.
-        hasher.update(path);
+        // Path prefix: the CONTENT-RELATIVE path (leading `data/`
+        // stripped - see the canonicalization note above), then a newline
+        // separator. This ensures files with identical content but
+        // different locations hash identically (the replay-certification
+        // contract is location-independent), and the separator avoids
+        // path/bytes ambiguity.
+        const content_relative_path = if (std.mem.startsWith(u8, path, "data/"))
+            path["data/".len..]
+        else
+            path;
+        hasher.update(content_relative_path);
         hasher.update("\n");
 
         const bytes = try file_source.readFile(allocator, path);

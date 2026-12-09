@@ -1513,7 +1513,7 @@ pub const GameStateHistory = struct {
         var path_buf: [256]u8 = undefined;
         const campaign_path = std.fmt.bufPrint(
             &path_buf,
-            "campaigns/{s}/campaign.txt",
+            "{s}/campaign.txt",
             .{campaign_dir},
         ) catch return false;
 
@@ -4711,9 +4711,11 @@ test "map acting legality: discovered-or-start (the backtrack rule)" {
         "campaigns/other/campaign.txt",
         "Metadata\nfile_format_version 3\ncampaign_uuid other-uuid\nstart_hub other-start\n",
     ) catch @panic("write other campaign");
-    try std.testing.expect(history.mapHubActingLegal("other", "other-start"));
-    try std.testing.expect(!history.mapHubActingLegal("other", "other-undiscovered"));
-    try std.testing.expect(!history.mapHubActingLegal("nonexistent", "any-hub"));
+    // The acting dir is the campaign's addressing root (the full content
+    // dir), not a bare name.
+    try std.testing.expect(history.mapHubActingLegal("campaigns/other", "other-start"));
+    try std.testing.expect(!history.mapHubActingLegal("campaigns/other", "other-undiscovered"));
+    try std.testing.expect(!history.mapHubActingLegal("campaigns/nonexistent", "any-hub"));
     // Once the player has discovered a hub in the other campaign (the
     // group exists), that hub is act-legal too - and the group scopes by
     // the file's uuid, not the dir name.
@@ -4721,7 +4723,7 @@ test "map acting legality: discovered-or-start (the backtrack rule)" {
         .campaign_uuid = "other-uuid",
         .hub_uuids = &.{"other-discovered"},
     }};
-    try std.testing.expect(history.mapHubActingLegal("other", "other-discovered"));
+    try std.testing.expect(history.mapHubActingLegal("campaigns/other", "other-discovered"));
 }
 
 test "isUpgradeLegal: the vendor purchase legality core" {

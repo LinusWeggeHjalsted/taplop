@@ -454,6 +454,7 @@ working rules).
 - [Select tool icon unified - the campaign editor's centered square across all three tool palettes](#select-tool-icon-unified---the-campaign-editors-centered-square-across-all-three-tool-palettes)
 - [Campaign identity: uuid mint collisions on web release - the counter seed fix](#campaign-identity-uuid-mint-collisions-on-web-release---the-counter-seed-fix)
 - [Campaign identity: the name-driven hub/mission dir tidy](#campaign-identity-the-name-driven-hubmission-dir-tidy)
+- [Campaign identity: the addressing split, read side - official content at its shipped path](#campaign-identity-the-addressing-split-read-side---official-content-at-its-shipped-path)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25752,3 +25753,59 @@ lesson: seed test campaigns at their CANONICAL dir name or the root
 tidy relocates the whole tree mid-test, and hub fixtures need the
 proven-loadable `.!` Layout shape or the hub loads nameless. All
 1160 tests pass.
+
+## Campaign identity: the addressing split, read side - official content at its shipped path
+
+Slice 3 of the copy-to-local settle (TODO -> Level Editor -> campaign
+identity & shadowing; slices 1-2: the mint counter + the name-driven
+dir tidy). The change: official campaign content is addressed at its
+TRUE SHIPPED PATH everywhere - `data/campaigns/<name>/...` - while the
+player collection stays `campaigns/<name>/...`. `Campaign.dir` (and the
+browser rows, the editor opens, the recorded payloads) carries the
+addressing root whole; every hub/mission path template interpolates it
+(the hardcoded `campaigns/{s}/...` builds at the load, hub, validation,
+and exit-click sites dropped the prefix). The uuid-resolution machinery
+follows: campaign uuids resolve official-first (a hand-placed
+`data/campaigns/<name>` MIRROR is the one designed override - the
+persistent-first read order at that literal path - and a local
+same-uuid copy never shadows; duplicates warn per-namespace), and local
+campaigns' hub/mission scans have NO embedded tier (the collection
+namespace never reaches shipped content).
+
+The wrinkle the migration surfaced: `computeMissionHash` feeds the full
+path into the hash, so the new addressing would have changed every
+official mission's hash and staled every shipped validation replay. The
+hash is now LOCATION-INDEPENDENT (leading `data/` stripped from the
+path input) - the same bytes hash identically under either namespace,
+shipped replays stay valid, and a save-a-copy's carried replay
+certifies the copy (which the D-keep dir-name convention makes exact:
+the copy's content-relative paths equal the official's).
+
+Test migration, the honest classes:
+- The official-scan shape tests flipped from "no data/ prefix" to
+  "the true shipped path"; listDirFiles' expected-file walk dropped
+  its data/ re-prefixing.
+- The old cross-tier-shadow test ("a saved persistent copy loads
+  clean") became the MIRROR test: the copy is hand-placed at the
+  shipped path via raw Dir-handle writes (writeFile refuses data/
+  paths on purpose - a mirror is installed by hand, never through the
+  game's write path), and the load resolves mirror-over-embedded
+  silently.
+- Fixtures that hand-built Campaign.dir as a bare name ("check",
+  "escape_fixture") carry the full root now; the map-acting payloads
+  carry `campaigns/<name>`; the state legality fixture passes the full
+  dir; the exit-click fixture's campaign carries the official
+  campaign's full dir.
+- The content-hash change rides the medal test (an official mission's
+  shipped replay certifies through the new addressing).
+
+Console-drive verification (native, scratch data dir): the official
+Polpat opens in the editor at `data/campaigns/<c>`, ctrl+S lands the
+copy under `campaigns/` (all 11 uuids distinct - the counter fix at
+work), the copy reopens clean through the Local tab (no popup, all
+missions wired - the user's web-repro flow), new game boots the
+EMBEDDED campaign through the shipped paths (hub loads), and the
+mission editor opens an official mission at its shipped path. DESIGN's
+"Campaign content paths" + "Uuid→dir resolution" sections rewritten to
+the model. All 1160 tests pass. Remaining: the data/-bridge drop +
+writeFile mirror-edit policy (slice 4), D-keep saves (slice 5).

@@ -1518,7 +1518,7 @@ pub fn handlePlayerInputEvent(
                         };
                         const mission_path = std.fmt.allocPrint(
                             allocator,
-                            "campaigns/{s}/missions/{s}",
+                            "{s}/missions/{s}",
                             .{ current.campaign.?.dir, mission_dir },
                         ) catch @panic("failed to allocate mission path");
                         // The campaign edge's to-end: the edge table's

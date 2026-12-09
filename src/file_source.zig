@@ -79,10 +79,13 @@ fn officialMissionDirPaths(allocator: std.mem.Allocator) []const []const u8 {
     }
     for (embedded_assets.map.kvs.keys[0..embedded_assets.map.kvs.len]) |key| {
         if (!isOfficialMissionDirKey(key)) continue;
-        // Strip the embedded map's `data/` addressing prefix: the dir
-        // path is a CONTENT path from here on (readFile/readEmbeddedFile
-        // re-add the prefix when they need the embedded key).
-        const content_dir = key["data/".len .. key.len - "/mission.txt".len];
+        // Keep the embedded map's TRUE SHIPPED PATH (`data/campaigns/...`)
+        // - official content is addressed at its shipped path everywhere
+        // (browser rows, editor opens, reconstruction reads), so a
+        // persistent-dir read at that literal path is the designed
+        // hand-placed mirror override, never an accident of the
+        // collection namespace.
+        const content_dir = key[0 .. key.len - "/mission.txt".len];
         dirs.append(allocator, allocator.dupe(u8, content_dir) catch
             @panic("failed to dupe official mission dir")) catch
             @panic("failed to append official mission dir");
@@ -124,7 +127,7 @@ fn officialMissionLevelCount(dir_path: []const u8) u32 {
         var probe_buf: [256]u8 = undefined;
         const probe_path = std.fmt.bufPrint(
             &probe_buf,
-            "data/{s}/level_{d}.txt",
+            "{s}/level_{d}.txt",
             .{ dir_path, count + 1 },
         ) catch break;
         if (embedded_assets.map.get(probe_path) == null) break;
@@ -146,8 +149,8 @@ pub fn embeddedMapKeys(allocator: std.mem.Allocator) []const []const u8 {
     return keys.toOwnedSlice(allocator) catch @panic("failed to own embedded keys");
 }
 
-/// The embedded campaign ROOT dirs (content-root-relative,
-/// "campaigns/<name>" - campaign roots only, no deeper keys), the
+/// The embedded campaign ROOT dirs at their TRUE SHIPPED PATHS
+/// ("data/campaigns/<name>" - campaign roots only, no deeper keys), the
 /// campaign-level analog of `officialMissionDirPathsForCampaign`.
 /// Runtime slicing of static map keys (the comptime-array gotcha - AGENTS
 /// → Zig Gotchas), duped into `allocator` (caller-owned). Derived, never
@@ -158,13 +161,11 @@ pub fn officialCampaignDirs(allocator: std.mem.Allocator) []const []const u8 {
     const keys = embeddedMapKeys(allocator);
     defer allocator.free(keys);
     for (keys) |key| {
-        if (!std.mem.startsWith(u8, key, "data/campaigns/")) continue;
-        if (!std.mem.endsWith(u8, key, "/campaign.txt")) continue;
-        const campaign_dir = key["data/".len .. key.len - "/campaign.txt".len];
-        // Campaign roots only: content-root-relative with no slash after
-        // the campaigns/ prefix.
-        if (!std.mem.startsWith(u8, campaign_dir, "campaigns/")) continue;
-        if (std.mem.indexOfScalar(u8, campaign_dir["campaigns/".len..], '/') != null) continue;
+        if (!isOfficialCampaignKey(key)) continue;
+        // Keep the TRUE SHIPPED PATH (see the officialMissionDirPaths
+        // note): official campaigns are addressed at `data/campaigns/...`
+        // everywhere.
+        const campaign_dir = key[0 .. key.len - "/campaign.txt".len];
         dirs.append(allocator, allocator.dupe(u8, campaign_dir) catch
             @panic("failed to dupe embedded campaign dir")) catch
             @panic("failed to append embedded campaign dir");
@@ -177,9 +178,12 @@ pub fn officialCampaignDirs(allocator: std.mem.Allocator) []const []const u8 {
     return dirs.toOwnedSlice(allocator) catch @panic("failed to own embedded campaign dirs");
 }
 
-/// The embedded campaign's mission dirs under one campaign
-/// (content-root-relative), for the embedded tier of mission uuid
-/// resolution. Caller-owned.
+/// The embedded campaign's mission dirs under one campaign, at the
+/// campaign's shipped-path prefix (both the campaign dir and the
+/// returned dirs carry `data/campaigns/...`), for the embedded tier of
+/// mission uuid resolution. A campaign dir outside the official prefix
+/// simply matches nothing (local campaigns have no embedded tier).
+/// Caller-owned.
 pub fn officialMissionDirPathsForCampaign(campaign_dir: []const u8, allocator: std.mem.Allocator) []const []const u8 {
     const official_dirs = officialMissionDirPaths(allocator);
     defer {
@@ -684,14 +688,22 @@ pub const FileSource = struct {
             else => return list_error,
         }
 
-        // Tier 2: the embedded map's direct files under data/<dir_path>/.
-        // The keys slice is owned (the elements are static map keys -
-        // runtime slicing, never comptime arrays over them; see AGENTS →
-        // Zig Gotchas).
+        // Tier 2: the embedded map's direct files under the dir's
+        // embedded key prefix - `data/<dir_path>/` for collection paths,
+        // the dir itself when it already carries the shipped `data/`
+        // prefix (official content is addressed at its shipped path; a
+        // double `data/data/` prefix would never match a key). The keys
+        // slice is owned (the elements are static map keys - runtime
+        // slicing, never comptime arrays over them; see AGENTS → Zig
+        // Gotchas).
         const keys = embeddedMapKeys(allocator);
         defer allocator.free(keys);
-        const embedded_prefix = std.fmt.allocPrint(allocator, "data/{s}/", .{dir_path}) catch
-            @panic("failed to build embedded dir listing prefix");
+        const embedded_prefix = if (std.mem.startsWith(u8, dir_path, "data/"))
+            (std.fmt.allocPrint(allocator, "{s}/", .{dir_path}) catch
+                @panic("failed to build embedded dir listing prefix"))
+        else
+            (std.fmt.allocPrint(allocator, "data/{s}/", .{dir_path}) catch
+                @panic("failed to build embedded dir listing prefix"));
         defer allocator.free(embedded_prefix);
         for (keys) |key| {
             if (!std.mem.startsWith(u8, key, embedded_prefix)) continue;
@@ -887,7 +899,12 @@ pub const FileSource = struct {
 
         for (embedded_assets.map.kvs.keys[0..embedded_assets.map.kvs.len]) |key| {
             if (!isOfficialCampaignKey(key)) continue;
-            const content_dir = key["data/".len .. key.len - "/campaign.txt".len];
+            // The row's dir is the campaign's TRUE SHIPPED PATH
+            // (`data/campaigns/<name>`) - the open + every content read
+            // address it directly, so the hand-placed persistent mirror
+            // at the same path is the one designed override (see
+            // officialMissionDirPaths' note).
+            const content_dir = key[0 .. key.len - "/campaign.txt".len];
             const campaign_bytes = self.readEmbeddedFile(allocator, key) catch continue;
             defer allocator.free(campaign_bytes);
             const entry = parseCampaignEntry(allocator, campaign_bytes, content_dir) orelse continue;
@@ -2114,14 +2131,17 @@ test "officialMissionDirPaths: content-shaped, sorted, unique, each readable" {
     }
     // The shipped missions are authored content (the campaign is built
     // in place) - assert the SHAPE, never the names/counts: every dir is
-    // content-root-relative under a campaign's missions/, no data/ prefix,
-    // sorted ascending, unique, and each dir's mission.txt is readable
-    // through the embedded tier (the scan's own addressing contract).
+    // at its TRUE SHIPPED PATH under a campaign's missions/ (the
+    // `data/campaigns/...` addressing every official read uses), sorted
+    // ascending, unique, and each dir's mission.txt is readable through
+    // the embedded tier (the scan's own addressing contract).
     try testing.expect(dirs.len > 0);
     for (dirs, 0..) |dir, index| {
-        try testing.expect(std.mem.startsWith(u8, dir, "campaigns/"));
+        try testing.expect(std.mem.startsWith(u8, dir, "data/campaigns/"));
         try testing.expect(std.mem.indexOf(u8, dir, "/missions/") != null);
-        try testing.expect(!std.mem.startsWith(u8, dir, "data/"));
+        // No deeper data/ nesting (the prefix is the true shipped path,
+        // not a doubled one).
+        try testing.expect(!std.mem.startsWith(u8, dir, "data/data/"));
         if (index > 0) {
             try testing.expect(std.mem.lessThan(u8, dirs[index - 1], dir));
         }
@@ -2334,13 +2354,17 @@ test "officialCampaignDirs: content-shaped, sorted, unique, each readable" {
         for (dirs) |dir| allocator.free(dir);
         allocator.free(dirs);
     }
-    // Same shape contract as the mission-dir scan: campaign ROOTS only
-    // (content-root-relative, no deeper keys), no data/ prefix, sorted,
+    // Same shape contract as the mission-dir scan: campaign ROOTS only,
+    // at their TRUE SHIPPED PATHS (`data/campaigns/<name>`), sorted,
     // unique, each dir's campaign.txt readable through the embedded tier.
     try testing.expect(dirs.len > 0);
     for (dirs, 0..) |dir, index| {
-        try testing.expect(std.mem.startsWith(u8, dir, "campaigns/"));
-        try testing.expect(std.mem.indexOfScalar(u8, dir["campaigns/".len..], '/') == null);
+        try testing.expect(std.mem.startsWith(u8, dir, "data/campaigns/"));
+        try testing.expect(std.mem.indexOfScalar(
+            u8,
+            dir["data/campaigns/".len..],
+            '/',
+        ) == null);
         if (index > 0) {
             try testing.expect(std.mem.lessThan(u8, dirs[index - 1], dir));
         }
@@ -2370,15 +2394,17 @@ test "listOfficialCampaigns: the shipped campaigns, metadata cross-checked" {
 
     // The shipped campaigns are authored content - never pinned by name or
     // count. The contract: at least one campaign, each entry's dir is a
-    // content-root-relative campaign root, and its name + uuid match the
+    // campaign root at its TRUE SHIPPED PATH (the addressing the open
+    // carries - reads at that literal path reach the hand-placed mirror
+    // first, the designed override), and its name + uuid match the
     // campaign.txt the scan read them from (the discovered-group scoping
     // check - parse the same bytes independently and compare).
     try testing.expect(list.len >= 1);
     for (list) |entry| {
-        try testing.expect(std.mem.startsWith(u8, entry.dir, "campaigns/"));
+        try testing.expect(std.mem.startsWith(u8, entry.dir, "data/campaigns/"));
         try testing.expect(std.mem.indexOfScalar(
             u8,
-            entry.dir["campaigns/".len..],
+            entry.dir["data/campaigns/".len..],
             '/',
         ) == null);
         const campaign_txt_path = try std.fmt.allocPrint(allocator, "{s}/campaign.txt", .{entry.dir});
@@ -2545,6 +2571,18 @@ test "listSaveFiles: only .txt files, newest first, non-txt excluded" {
 
 // --- tests for readAudioFile ---
 
+/// A hand-placed mirror write: create the parent dirs, then write through
+/// the RAW dir handle (a mirror is installed by hand, never through
+/// FileSource.writeFile - its shipped-path gate exists so the game cannot
+/// create one).
+fn writeMirrorFile(dir: std.Io.Dir, io: std.Io, sub_path: []const u8, data: []const u8) void {
+    if (std.fs.path.dirname(sub_path)) |parent| {
+        dir.createDirPath(io, parent) catch @panic("failed to create mirror parent dir");
+    }
+    dir.writeFile(io, .{ .sub_path = sub_path, .data = data }) catch
+        @panic("failed to write the mirror file");
+}
+
 test "listDirFiles: both tiers unioned, deduped, direct files only, sorted" {
     const allocator = testing.allocator;
     var threaded_io = std.Io.Threaded.init(allocator, .{});
@@ -2575,7 +2613,9 @@ test "listDirFiles: both tiers unioned, deduped, direct files only, sorted" {
     const campaign_dir = campaign_dirs[0];
     var expected_files: std.ArrayList([]const u8) = .empty;
     defer expected_files.deinit(allocator);
-    const data_prefix = try std.fmt.allocPrint(allocator, "data/{s}/", .{campaign_dir});
+    // The campaign dir is already at its TRUE SHIPPED PATH - it IS the
+    // embedded key prefix (no data/ re-prefixing).
+    const data_prefix = try std.fmt.allocPrint(allocator, "{s}/", .{campaign_dir});
     defer allocator.free(data_prefix);
     const keys = embeddedMapKeys(allocator);
     defer allocator.free(keys);
@@ -2586,15 +2626,19 @@ test "listDirFiles: both tiers unioned, deduped, direct files only, sorted" {
         try expected_files.append(allocator, key[data_prefix.len..]);
     }
     try testing.expect(expected_files.items.len > 0);
+    // The shadows are hand-placed: raw Dir-handle writes, bypassing
+    // FileSource.writeFile's shipped-path gate on purpose (a mirror is
+    // installed by hand, never through the game's write path - the gate
+    // exists so the game cannot create one).
     for (expected_files.items) |name| {
         const shadow_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ campaign_dir, name });
         defer allocator.free(shadow_path);
-        file_source.writeFile(shadow_path, "shadow") catch @panic("write embedded shadow");
+        writeMirrorFile(dir, io, shadow_path, "shadow");
     }
     {
         const zz_path = try std.fmt.allocPrint(allocator, "{s}/zz_shadow.png", .{campaign_dir});
         defer allocator.free(zz_path);
-        file_source.writeFile(zz_path, "shadow png") catch @panic("write png shadow");
+        writeMirrorFile(dir, io, zz_path, "shadow png");
     }
     try expected_files.append(allocator, "zz_shadow.png");
 
@@ -2749,7 +2793,7 @@ test "readFile: campaign-bundled content resolves through the embedded data/ tie
     // And the customAssetTail shape addresses the same tier: derive one
     // hub.txt under the campaign from the map keys (the tail + extension
     // form is the read path for art; here we prove it resolves configs).
-    const hub_prefix = try std.fmt.allocPrint(allocator, "data/{s}/hubs/", .{campaign_dirs[0]});
+    const hub_prefix = try std.fmt.allocPrint(allocator, "{s}/hubs/", .{campaign_dirs[0]});
     defer allocator.free(hub_prefix);
     const keys = embeddedMapKeys(allocator);
     defer allocator.free(keys);

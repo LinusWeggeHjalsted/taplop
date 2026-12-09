@@ -117,22 +117,25 @@ pub fn getLevelEntity(
 /// world-map cross-campaign switch - reads the event's named campaign).
 /// A read/parse failure takes the recoverable reconstruction-read path
 /// (popup + revert via `failReconstructionRead`); null on `current.campaign`
-/// afterward means it fired. `campaign_dir` is the campaign's dir name
-/// under campaigns/.
+/// afterward means it fired. `campaign_dir` is the campaign's
+/// ADDRESSING root - the full content dir (`campaigns/<name>` local,
+/// `data/campaigns/<name>` official).
 pub fn installCampaignGraph(
     current: *GameState,
     history: *GameStateHistory,
     allocator: std.mem.Allocator,
     campaign_dir: []const u8,
 ) void {
-    // Build campaign file path: campaigns/{campaign_id}/campaign.txt -
-    // content-root-relative (the official campaign resolves through the
-    // embedded `data/`-prefix bridge; custom campaigns live in the
-    // persistent dir at the same shape). See DESIGN → Campaigns & the
-    // Campaign Editor → Campaign content paths.
+    // Build the campaign file path from the addressing root directly:
+    // {campaign_dir}/campaign.txt - a local campaign reads
+    // `campaigns/<name>/campaign.txt` from the persistent dir, an
+    // official one reads `data/campaigns/<name>/campaign.txt` through
+    // the persistent mirror (the hand-placed override) into the embedded
+    // map. See DESIGN → Campaigns & the Campaign Editor → Uuid→dir
+    // resolution.
     const campaign_path = std.fmt.allocPrint(
         allocator,
-        "campaigns/{s}/campaign.txt",
+        "{s}/campaign.txt",
         .{campaign_dir},
     ) catch @panic("failed to allocate campaign path");
     // The campaign's content dir (the background mint + the integrity

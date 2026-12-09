@@ -440,13 +440,6 @@ work:
   coherent). The author loop rides the same rules as everyone: shipped
   content is authored in the repo tree; the game never writes anything
   that plays as official. Slices:
-  - [ ] 3. The addressing split, read side: official campaigns addressed
-        at `data/campaigns/<dir>/...` (browser Official rows, editor
-        opens, runtime campaign load, hub/mission uuid scans with
-        persistent-mirror + embedded parents at that literal path - the
-        mirror-shadow rule re-scoped to the same path); local campaigns
-        stay `campaigns/...` with NO embedded tier in their scans.
-        Mission-side: the official-mission paths likewise.
   - [ ] 4. The addressing split, policy: DROP the `data/`-prefix read
         bridge in readFile/readEmbeddedFile (it WAS the shadowing
         mechanism; its removal is the point - pre-change saves/logs

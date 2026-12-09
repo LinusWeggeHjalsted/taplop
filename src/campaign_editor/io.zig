@@ -1034,7 +1034,7 @@ fn validateCampaignHubs(
         if (hub_entry.dir.len == 0) continue;
         const hub_txt_path = std.fmt.allocPrint(
             allocator,
-            "campaigns/{s}/hubs/{s}/hub.txt",
+            "{s}/hubs/{s}/hub.txt",
             .{ campaign.dir, hub_entry.dir },
         ) catch @panic("failed to format hub.txt validation path");
         const hub_bytes = history.file_source.readFile(allocator, hub_txt_path) catch {

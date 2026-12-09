@@ -7222,12 +7222,10 @@ test "hub exit click resolves the destination through the campaign edge table (d
     const campaign_missions = [_]types.CampaignMissionEntry{
         .{ .uuid = "beginnings-uuid", .dir = official_mission_dir, .name = "Beginnings" },
     };
-    // campaign.dir is the campaign's dir NAME (the exit-click path builds
-    // "campaigns/{campaign.dir}/missions/{basename}"), so it must carry the
-    // shipped campaign's derived name.
-    const official_campaign_name = std.fs.path.basename(
-        @import("test_harness.zig").officialCampaignDir(arena),
-    );
+    // campaign.dir is the campaign's ADDRESSING ROOT (the exit-click path
+    // builds "{campaign.dir}/missions/{basename}"), so it carries the
+    // shipped campaign's full content dir.
+    const official_campaign_name = @import("test_harness.zig").officialCampaignDir(arena);
     const campaign_with_destination = types.Campaign{
         .uuid = "campaign-uuid",
         .dir = official_campaign_name,

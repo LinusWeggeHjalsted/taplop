@@ -78,7 +78,7 @@ next session meets it as a surprise instead of a known.
   - [Uuid→dir resolution (scan-based loading)](#uuiddir-resolution-scan-based-loading)
   - [The editor save model (in-place identity, official-origin forks)](#the-editor-save-model-in-place-identity-official-origin-forks)
   - [File formats (each change bumps its per-type file_format_version)](#file-formats-each-change-bumps-its-per-type-fileformatversion)
-  - [Campaign content paths (content-root-relative, one shape)](#campaign-content-paths-content-root-relative-one-shape)
+  - [Campaign content paths (the addressing root carries the namespace)](#campaign-content-paths-the-addressing-root-carries-the-namespace)
   - [The map coordinate model](#the-map-coordinate-model)
   - [Discovery + travel (the world map's gameplay)](#discovery--travel-the-world-maps-gameplay)
   - [Campaign switching (the viewing model)](#campaign-switching-the-viewing-model)
@@ -3657,11 +3657,16 @@ never asks for a uuid by hand.
 
 Loading resolves uuids to directories by SCANNING, never by convention:
 
-- campaign load lists `campaigns/` (persistent) + the embedded official
-  campaign, reads each `campaign.txt`'s `campaign_uuid`, and matches
-  against the requested uuid; the winning campaign's `hubs/` +
-  `missions/` scans build the hub + mission resolution tables the same
-  way (uuid read from each hub.txt / mission.txt).
+- campaign uuid resolution scans TWO namespaces, OFFICIAL-FIRST: the
+  official namespace (`data/campaigns/` - the embedded campaigns plus a
+  hand-placed persistent MIRROR at the same path, which shadows its
+  embedded namesake by the read order) wins a uuid tie outright, so a
+  local same-uuid copy in the collection never shadows shipped content
+  (it is opened deliberately through the browser); the local collection
+  (`campaigns/`, persistent only - no embedded tier) resolves uuids the
+  official namespace does not carry. The winning campaign's `hubs/` +
+  `missions/` scans build the hub + mission resolution tables under its
+  own addressing root (uuid read from each hub.txt / mission.txt).
 - **Any dir name loads** - the `<uuid>_<name>` convention is a
   save-side naming scheme for human browsability, never a load
   requirement. The official campaign's own dir (whatever it is named
@@ -3671,15 +3676,16 @@ Loading resolves uuids to directories by SCANNING, never by convention:
   folder's files (the mission browser's recency convention,
   `scanMissionFolder.max_mtime_ns`), name-ascending breaking exact ties
   (copied folders carry identical mtimes - deterministic under all
-  inputs). **Tier shadowing is not duplication**: a persistent
-  candidate makes the embedded original with the same uuid UNREACHABLE
-  (FileSource's persistent-first read order), so cross-tier repeats
-  resolve to the persistent copy silently - the deliberate
-  hand-installed override path (the ONLY source of shadow pairs: the
-  editors' saves never shadow official content, they fork - see The
-  editor save model). The duplicate warning is SAME-TIER
-  only: two persistent dirs with one uuid (a hand fork), or two
-  embedded dirs (a shipped-content collision). Either way uuid
+  inputs). **The mirror shadow is not duplication**: within the official
+  namespace a hand-placed persistent MIRROR candidate makes the embedded
+  original with the same uuid UNREACHABLE (FileSource's persistent-first
+  read order at the same shipped path), so mirror pairs resolve silently
+  - the deliberate hand-installed override path, the ONLY source of
+  shadow pairs. The duplicate warning is SAME-NAMESPACE
+  only: two persistent dirs with one uuid inside `campaigns/` (a hand
+  fork), or two embedded dirs (a shipped-content collision); a uuid
+  appearing in both namespaces is the designed save-a-copy shape, silent
+  and official-first. Either way uuid
   resolution and the read order can never disagree, and identity-keyed
   records stay coherent by definition (same uuid = same identity:
   either copy's completion updates the same clone). A lazy
@@ -3838,28 +3844,32 @@ no rename in v1"): rename is free, for all three content kinds.
   file_source listings directly; the count rule everywhere: the largest
   N with level_1..level_N all present (a gap truncates).
 
-### Campaign content paths (content-root-relative, one shape)
+### Campaign content paths (the addressing root carries the namespace)
 
-Every campaign-content path - built at the three handler sites
-(`loadCampaignAndPushHub`'s campaign.txt, `start_hub`'s hub.txt, the
+Every campaign-content path - built at the loading/handler sites
+(`installCampaignGraph`'s campaign.txt, `start_hub`'s hub.txt, the
 exit-click mission path) and carried in events (`start_mission.
 mission_path`, `open_editor.mission_path`, the browser's
-`MissionEntry.path`) - is **content-root-relative**:
-`campaigns/<campaign>/...`, never `data/campaigns/...`. The `data/`
-prefix is EMBEDDED-MAP
-ADDRESSING, not part of a content path: the official campaign's files
-are embedded under `data/campaigns/...` keys, and `FileSource.readFile`
-bridges the two (persistent `campaigns/...` first - custom campaigns live
-there at the same shape - then embedded as-is, then embedded under the
-`data/` prefix; `readEmbeddedFile` mirrors the same two embedded tiers).
-One shape means official and custom campaigns address identically
-(reported as a review rider - see DONE.md, "campaign content paths
-re-shaped to content-root-relative": the hardcoded
-`data/campaigns/...` builds would never have resolved a custom campaign).
-Compat: a `data/`-prefixed path still resolves through the embedded
-as-is tier, so session logs recorded before the re-shape reconstruct
-unchanged. Related: Custom-asset paths (the `custom/campaigns/<c>/...`
-stem rule) is the same convention on the sprite-id side.
+`MissionEntry.path` / `CampaignEntry.dir`) - interpolates the campaign's
+ADDRESSING ROOT, and the root carries the namespace: a local campaign
+resolves to `campaigns/<name>/...` (the player collection, persistent
+tier only - it has NO embedded tier), an official campaign to
+`data/campaigns/<name>/...` (its TRUE SHIPPED PATH; reads at that
+literal path go persistent-first - a hand-placed mirror at
+`<persistent>/data/campaigns/<name>/` is the ONE designed override of
+shipped content - then embedded as-is). The conflation this replaces -
+official content addressed content-relative, the same namespace as the
+player's collection, so a persistent dir at the same name shadowed by
+accident and uuid resolution had to bless it - is the D-keep settle's
+motivation (see Uuid→dir resolution below + DONE.md, "the Polpat swap"'s
+identical-dir-name trick, now retired).
+
+The content hash is LOCATION-INDEPENDENT over these paths: a leading
+`data/` is stripped from the hash's path input, so the same bytes hash
+identically under either namespace - a shipped replay's recorded hash
+stays valid across the addressing split, and a save-a-copy's carried
+replay certifies the copy. Related: Custom-asset paths (the stem rule)
+is the same convention on the sprite-id side.
 
 ### The map coordinate model
 

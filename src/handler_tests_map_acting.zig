@@ -113,7 +113,7 @@ test "player_continue resolves the campaign uuid by scan - the dir name never ri
     runToIdle(&history);
 
     try testing.expectEqual(state.Screen.hub, history.current_state.screen);
-    try testing.expectEqualStrings("renamed_after_save", history.current_state.campaign.?.dir);
+    try testing.expectEqualStrings("campaigns/renamed_after_save", history.current_state.campaign.?.dir);
     try testing.expectEqualStrings("Hub A", history.current_state.hub.?.name);
     try testing.expectEqualStrings(campaign_uuid, history.current_state.player_data.current_campaign_uuid);
 }
@@ -338,12 +338,12 @@ test "cross-campaign travel: a never-entered campaign's start hub is act-legal" 
     pushMapAction(&history, .{ .player_travel_to_hub = .{
         .hub_uuid = hub_x_uuid,
         .campaign_uuid = campaign2_uuid,
-        .campaign_dir = "second_campaign",
+        .campaign_dir = "campaigns/second_campaign",
     } });
 
     try testing.expectEqual(state.Screen.hub, history.current_state.screen);
     try testing.expectEqualStrings(hub_x_uuid, history.current_state.player_data.current_hub);
-    try testing.expectEqualStrings("second_campaign", history.current_state.campaign.?.dir);
+    try testing.expectEqualStrings("campaigns/second_campaign", history.current_state.campaign.?.dir);
     try testing.expectEqualStrings(campaign2_uuid, history.current_state.player_data.current_campaign_uuid);
     try testing.expectEqualStrings("Hub X", history.current_state.hub.?.name);
     // The arrival created the second campaign's discovered group.
@@ -362,10 +362,10 @@ test "cross-campaign travel: a never-entered campaign's start hub is act-legal" 
     pushMapAction(&history, .{ .player_travel_to_hub = .{
         .hub_uuid = hub_a_uuid,
         .campaign_uuid = campaign_uuid,
-        .campaign_dir = "test_campaign",
+        .campaign_dir = "campaigns/test_campaign",
     } });
     try testing.expectEqual(state.Screen.hub, history.current_state.screen);
-    try testing.expectEqualStrings("test_campaign", history.current_state.campaign.?.dir);
+    try testing.expectEqualStrings("campaigns/test_campaign", history.current_state.campaign.?.dir);
     try testing.expectEqualStrings(hub_a_uuid, history.current_state.player_data.current_hub);
     try testing.expectEqualStrings("Hub A", history.current_state.hub.?.name);
 }
@@ -388,14 +388,14 @@ test "cross-campaign mission entry: installs the campaign + enters from the edge
         .end_hub_id = hub_y_uuid,
         .start_hub_id = hub_x_uuid,
         .campaign_uuid = campaign2_uuid,
-        .campaign_dir = "second_campaign",
+        .campaign_dir = "campaigns/second_campaign",
     } });
 
     try testing.expectEqual(state.Screen.level, history.current_state.screen);
     try testing.expectEqualStrings(mission2_path, history.current_state.mission.?.path);
     try testing.expectEqualStrings(hub_y_uuid, history.current_state.mission.?.end_hub.?);
     try testing.expectEqualStrings(hub_x_uuid, history.current_state.player_data.current_hub);
-    try testing.expectEqualStrings("second_campaign", history.current_state.campaign.?.dir);
+    try testing.expectEqualStrings("campaigns/second_campaign", history.current_state.campaign.?.dir);
 }
 
 test "map click path: hub button + edge button drive the recorded orchestrators" {
