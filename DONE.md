@@ -452,6 +452,7 @@ working rules).
 - [That Which Rushes: duration 5 (permanent uptime) + the always-cast floor; the speed-flip rating reverted](#that-which-rushes-duration-5-permanent-uptime--the-always-cast-floor-the-speed-flip-rating-reverted)
 - [Armor stat display order - health first everywhere, one order source](#armor-stat-display-order---health-first-everywhere-one-order-source)
 - [Select tool icon unified - the campaign editor's centered square across all three tool palettes](#select-tool-icon-unified---the-campaign-editors-centered-square-across-all-three-tool-palettes)
+- [Campaign identity: uuid mint collisions on web release - the counter seed fix](#campaign-identity-uuid-mint-collisions-on-web-release---the-counter-seed-fix)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25678,3 +25679,40 @@ of the tile highlight" wording.
 Tests: none pinned the inset geometry (only the icon's PRESENCE - the
 structure tests check for an unfilled solid_rect, which the change
 preserves); 1158 tests pass.
+
+## Campaign identity: uuid mint collisions on web release - the counter seed fix
+
+Found reproducing the user's web bug report on the deployed Pages build
+(the release web artifact) via the console channel: open the official
+campaign in the editor, save, reopen the fork - the reopen surfaced
+duplicate-hub-uuid warnings, a one-edge-rule warning ("a marker in more
+than one hub"), and two mission edges re-rendered as orphan ghosts at
+wrong positions. The memo dump proved the mechanism: hubs 0 and 1 of
+the fork minted the IDENTICAL uuid - two mints, same seed, same bytes.
+
+Root cause: `generateMissionUuid` seeded its CSPRNG from the wall clock
+alone. Emscripten's realtime clock is millisecond-quantized, and a
+ReleaseFast save mints every identity of a fork (campaign + hubs +
+missions, 11+) inside one millisecond - identical seeds, so the whole
+CSPRNG stream (and uuid) repeats within a save. Debug dodges it by
+being too slow to mint twice inside a quantum; native dodges it with a
+true nanosecond clock - which is exactly why the harness fork tests
+and local drives were clean while the deployed release build failed
+deterministically (same flow, two different uuid pairs across two
+runs; the mint is fast enough to collide every time).
+
+The fix: a per-process monotonic counter (`uuid_mint_counter` in
+mission_io.zig) mixed into the seed's second qword. The clock still
+carries cross-restart uniqueness (boots are seconds apart); the counter
+guarantees within-process distinctness by construction. Mint sites are
+save-path only (game loop thread), so a plain var is sound.
+
+Test: 64 back-to-back mints asserted pairwise distinct (the contract a
+fork save relies on). Honest caveat, noted in the test: native's
+nanosecond clock makes this pass pre-fix too - the counter is what
+holds the line on the quantized web clock; a failing web-release drive
+was the actual repro. All 1159 tests pass.
+
+This is the standalone-bug half of the user's web report; the fork
+reminting/shadowing behavior itself is the addressing-split redesign
+(tracked in TODO → Level Editor → campaign identity & shadowing).

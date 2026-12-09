@@ -415,6 +415,69 @@ work:
         editor_pickers sibling (campaign_geometry stays shared with
         the world map - the one data-model-two-renderers file). Do it
         as its own session, not a rider on feature work.
+- **Campaign identity & shadowing: the copy-to-local settle (D-keep)**
+  (the addressing-split redesign; reverses the mint-on-fork settle -
+  see DONE.md, "mint-on-fork settled" - and the cross-tier-shadow rule,
+  DONE.md, "campaign identity: cross-tier shadows silent"). The
+  problem: official campaign content is ADDRESSED content-relative
+  (`campaigns/<dir>/...`) - the same namespace as the player's
+  collection - so a persistent dir at the same name shadows shipped
+  content by accident of naming, and the uuid-resolution tier rule
+  had to bless same-uuid persistent copies as silent shadows to keep
+  duplicate warnings quiet (the author's local Polpat currently
+  shadows the embedded one wholesale). SETTLED MODEL: official
+  content is addressed at its TRUE SHIPPED PATH (`data/campaigns/...`)
+  everywhere - browser rows, editor opens, runtime loads, hub/mission
+  scans, recorded events; `campaigns/` + `missions/` become a PURE
+  player collection with no path or uuid interaction with official
+  content; the ONLY override mechanism is the hand-placed
+  `<persistent>/data/**` mirror (the modding seam - writeFile never
+  CREATES there). Saving official-origin content COPIES to
+  `campaigns/<same-uuid>_<name>` KEEPING every uuid (no remint - a
+  copy is the same work; records stay keyed to the identity, which is
+  what the hand-promotion-to-mirror flow requires: a promoted copy's
+  bytes AND identity must match the official for the override to be
+  coherent). The author loop rides the same rules as everyone: shipped
+  content is authored in the repo tree; the game never writes anything
+  that plays as official. Slices:
+  - [ ] 2. The name-driven hub/mission dir tidy: the cosmetic tidy in
+        `saveCampaignEditor` only fires when the memo dir differs from
+        the state dir - always equal for in-place content - so a
+        renamed mission's dir NEVER follows its name (repro'd: a local
+        mission dir still `<uuid>_New Mission` under mission name
+        "Pebble Coast"). Only the campaign ROOT tidy computes the
+        canonical `<uuid>_<current_name>` dir. Fix: the hub/mission
+        tidies compute it too (rename in passing, target-free check,
+        collision keeps the old name - the root tidy's rule).
+  - [ ] 3. The addressing split, read side: official campaigns addressed
+        at `data/campaigns/<dir>/...` (browser Official rows, editor
+        opens, runtime campaign load, hub/mission uuid scans with
+        persistent-mirror + embedded parents at that literal path - the
+        mirror-shadow rule re-scoped to the same path); local campaigns
+        stay `campaigns/...` with NO embedded tier in their scans.
+        Mission-side: the official-mission paths likewise.
+  - [ ] 4. The addressing split, policy: DROP the `data/`-prefix read
+        bridge in readFile/readEmbeddedFile (it WAS the shadowing
+        mechanism; its removal is the point - pre-change saves/logs
+        recorded against official `campaigns/...` paths stop
+        resolving, accepted pre-release; session-log BUNDLES are
+        self-contained and survive); delete the cross-namespace
+        tier-shadow special case + reword the duplicate warnings to
+        the pure-collection scope; writeFile gains the override-edit
+        policy for `data/` paths (writes allowed ONLY inside an
+        already-persistently-existing campaign/mission dir - a
+        hand-placed mirror's owner can keep editing it in place; the
+        game still never CREATES a data/-dir).
+  - [ ] 5. The save model, D-keep: `resolveCampaignIdentity`'s
+        official-origin branch copies to `campaigns/<same-uuid>_<name>`
+        KEEPING the campaign uuid (and `resolveContentIdentity` keeps
+        hub/mission uuids with canonical `<uuid>_<name>` dirs - the
+        carried validation replays stay honest since identity +
+        content match at copy time); the standalone mission editor's
+        official-mission save keeps the same rule; minting remains
+        only for genuinely fresh content. Tests migrate with each
+        slice (the fork-end-to-end + Polpat-swap-era expectations
+        flip from fresh-identity to kept-identity).
 - **Revalidate Mission follow-ups** (the button itself is DONE - DONE.md;
   design: DESIGN → Custom Missions & Online Services → Validation replay →
   Revalidate): consider promoting it from the options menu to the top bar

@@ -78,15 +78,30 @@ pub fn rescanEditorMissionSprites(history: *GameStateHistory, editor: types.Edit
 /// effect that never enters GameState or a recorded event, so the
 /// randomness is replay-safe by construction. See DESIGN → Level Editor →
 /// Mission identity.
+/// Monotonic counter mixed into the uuid mint seed. The wall clock
+/// alone is millisecond-quantized on web (emscripten's realtime
+/// clock), and a release-build save mints several uuids inside one
+/// quantum - identical seeds, identical uuids (found driving the
+/// deployed release build: a fork save minted two hubs with the same
+/// uuid). The counter guarantees within-process distinctness; the
+/// clock still carries cross-restart uniqueness. Mint sites are
+/// save-path only (the game loop thread), so a plain var is fine.
+var uuid_mint_counter: u64 = 0;
+
 pub fn generateMissionUuid(history: *GameStateHistory, allocator: std.mem.Allocator) []const u8 {
     var bytes: [16]u8 = undefined;
     // Seed a CSPRNG from the wall clock (the same clock the session
-    // timestamps read) + the raw nanoseconds - good enough for identity
-    // minting, and the result never enters replayed state anyway.
+    // timestamps read) + the monotonic mint counter (see the var above
+    // - the clock alone is quantized on web) - good enough for
+    // identity minting, and the result never enters replayed state
+    // anyway.
     const now = std.Io.Clock.now(.real, history.io);
     var seed: [32]u8 = std.mem.zeroes([32]u8);
     const nanoseconds: [8]u8 = @bitCast(@as(i64, @truncate(now.nanoseconds)));
     @memcpy(seed[0..8], &nanoseconds);
+    uuid_mint_counter +%= 1;
+    const counter_bytes: [8]u8 = @bitCast(uuid_mint_counter);
+    @memcpy(seed[8..16], &counter_bytes);
     var csprng = std.Random.DefaultCsprng.init(seed);
     csprng.random().bytes(&bytes);
     // RFC 4122 v4: version nibble 4, variant 10xx.
@@ -1120,4 +1135,28 @@ test "importMissionFromZip: a valid mission zip lands whole (headers-first strea
     const level_path = try std.fmt.allocPrint(scratch, "missions/{s}/level_1.txt", .{mission_id});
     try std.testing.expectEqualStrings(mission_txt, try history.file_source.readFile(scratch, mission_path));
     try std.testing.expectEqualStrings("level one", try history.file_source.readFile(scratch, level_path));
+}
+
+test "generateMissionUuid: rapid consecutive mints are all distinct" {
+    const Harness = @import("../test_harness.zig").Harness;
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+    var history = harness.newHistory(null);
+    const scratch = backing.allocator();
+
+    // The contract this pins: a save mints many uuids back-to-back
+    // (a campaign fork is 11+) and they must ALL differ. The native
+    // clock is nanosecond-resolution, so this would pass without the
+    // counter too; the counter is what holds the line on web, where
+    // the realtime clock is millisecond-quantized and a release save
+    // minted identical seeds inside one quantum (found on the deployed
+    // release build).
+    var seen: std.StringHashMap(void) = .init(scratch);
+    const mint_count = 64;
+    for (0..mint_count) |_| {
+        const uuid = generateMissionUuid(&history, scratch);
+        try std.testing.expect(!seen.contains(uuid));
+        try seen.put(uuid, {});
+    }
 }
