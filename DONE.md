@@ -25809,3 +25809,37 @@ mission editor opens an official mission at its shipped path. DESIGN's
 "Campaign content paths" + "Uuid→dir resolution" sections rewritten to
 the model. All 1160 tests pass. Remaining: the data/-bridge drop +
 writeFile mirror-edit policy (slice 4), D-keep saves (slice 5).
+
+## Campaign identity: the bridge drop + the mirror-edit write policy
+
+Slice 4 of the copy-to-local settle. The `data/`-prefix read bridge
+(the legacy tier that re-tried a missed `campaigns/...` path against the
+embedded `data/...` keys) is REMOVED from readFile + readEmbeddedFile:
+with official content addressed at its shipped path (slice 3), the
+bridge existed only to service pre-split recorded paths - and it was
+also the mechanism that let a same-named local dir intercept official
+reads. Old saves/logs recorded against official `campaigns/...` paths
+stop resolving (accepted pre-release; session-log BUNDLES are
+self-contained and survive). The custom-asset mint flips with it:
+`customStemForContentPath` rides the content path VERBATIM (the
+official stem's tail IS the shipped path, so mirror art shadows
+correctly); writers already normalize stems into their own save target,
+so copies never point back at the official's art.
+
+The write side gets the mirror policy: `writeFile` still refuses
+`assets/` outright, but `data/` opens INSIDE an already-existing
+hand-placed mirror campaign dir (`mirrorCampaignDirExists` - the dir
+must be present in the persistent tier): a mirror's owner keeps editing
+it in place through the editors, while the game can never CREATE a
+mirror (installing one is a manual act by policy). The campaign-root
+tidy gates on the same rule - a mirror-resident in-place save never
+renames into the collection.
+
+Tests: the mint test pins the verbatim shipped-path stem + tail
+round-trip; the bridge test pins BOTH sides (a shipped-path read
+resolves as-is, a pre-split content-relative path into official content
+now misses cleanly); the mirror-gate test walks
+`mirrorCampaignDirExists` (existing mirror dir open, absent dir closed,
+non-campaign + collection paths closed, a file squatting the dir name
+closed - the panic side of the gate is the no-expectPanics convention,
+the bool helper is the tested core). All 1161 tests pass.

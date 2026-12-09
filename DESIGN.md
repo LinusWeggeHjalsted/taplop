@@ -2584,11 +2584,16 @@ never touched by replay). It exposes:
     segment) read as `FileNotFound` - the seam's own path policy, defense
     in depth against crafted bundles seeding reads outside the content
     root (a must-have before the server seam).
-  - `writeFile(path, bytes)` - writes to the persistent dir ONLY; rejects
-    `data/`/`assets/` prefixes with a panic (shipped content is immutable
-    from the game's perspective) and rejects the same hostile path shapes
-    the same way (every write caller is a constant or an already-validated
-    import path, so a violation is a programmer error).
+  - `writeFile(path, bytes)` - writes to the persistent dir ONLY;
+    `assets/` is rejected with a panic (no designed override exists for
+    art), and `data/` is rejected EXCEPT inside an already-existing
+    hand-placed mirror campaign dir (`data/campaigns/<name>/...` with the
+    dir present persistently - `mirrorCampaignDirExists`): a mirror's
+    owner keeps editing it in place through the editors, but the game
+    never CREATES a mirror (installing one is a manual act by policy).
+    Hostile path shapes are rejected the same way (every write caller is
+    a constant or an already-validated import path, so a violation is a
+    programmer error).
 
 Read order (first hit wins):
   1. in-memory VFS - uploaded zips / fetched custom missions (transient; not
@@ -2927,11 +2932,15 @@ player can drop a file at `<persistent-dir>/<shipped-path>` to shadow shipped
 content, or add new paths (e.g.
 `~/.local/share/taplop/assets/weapons/my_new_sword.png` on Linux)
 for new sprites/campaigns. Audio shadows may be `.wav` or `.ogg` (see
-Audio → File formats). This is a side effect of the unified-source
-layering, NOT a designed modding feature: no policy on which paths are
-overridable, no verification, no safe-mode flag. It's accepted as-is for now;
-revisit and add structure (override policy, verification, a disable-for-
-troubleshooting flag) only if modding becomes a real goal.
+Audio → File formats). For CAMPAIGN content this seam is now the DESIGNED
+override mechanism - the hand-placed `data/campaigns/<name>/` mirror
+(see Campaigns & the Campaign Editor → Uuid→dir resolution): the game
+never creates one (writeFile's mirror gate), its owner can keep editing
+it in place, and nothing in the collection namespace (`campaigns/`) can
+shadow official content. For `assets/` the seam stays a side effect of
+the unified-source layering, not a designed modding feature: no policy
+on which paths are overridable, no verification, no safe-mode flag.
+Revisit and add structure only if modding becomes a real goal.
 
 ### Migration (done)
 

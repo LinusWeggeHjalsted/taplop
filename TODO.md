@@ -440,18 +440,6 @@ work:
   coherent). The author loop rides the same rules as everyone: shipped
   content is authored in the repo tree; the game never writes anything
   that plays as official. Slices:
-  - [ ] 4. The addressing split, policy: DROP the `data/`-prefix read
-        bridge in readFile/readEmbeddedFile (it WAS the shadowing
-        mechanism; its removal is the point - pre-change saves/logs
-        recorded against official `campaigns/...` paths stop
-        resolving, accepted pre-release; session-log BUNDLES are
-        self-contained and survive); delete the cross-namespace
-        tier-shadow special case + reword the duplicate warnings to
-        the pure-collection scope; writeFile gains the override-edit
-        policy for `data/` paths (writes allowed ONLY inside an
-        already-persistently-existing campaign/mission dir - a
-        hand-placed mirror's owner can keep editing it in place; the
-        game still never CREATES a data/-dir).
   - [ ] 5. The save model, D-keep: `resolveCampaignIdentity`'s
         official-origin branch copies to `campaigns/<same-uuid>_<name>`
         KEEPING the campaign uuid (and `resolveContentIdentity` keeps

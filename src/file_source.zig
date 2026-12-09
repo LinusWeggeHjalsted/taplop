@@ -471,12 +471,34 @@ pub fn customAssetTail(sprite: []const u8) ?[]const u8 {
 /// readFile's tiers). The inverse of `customAssetTail`: the minted
 /// stem's tail IS the dir.
 pub fn customStemForContentPath(content_path: []const u8, file_stem: []const u8, allocator: std.mem.Allocator) []const u8 {
-    const path = if (std.mem.startsWith(u8, content_path, "data/"))
-        content_path["data/".len..]
-    else
-        content_path;
-    return std.fmt.allocPrint(allocator, "custom/{s}/{s}", .{ path, file_stem }) catch
+    // The content path rides VERBATIM (a `data/` prefix included): the
+    // stem's tail IS the art's read path, and official content's art
+    // lives at its shipped path - a read there goes persistent-first
+    // (a hand-placed mirror's art is the override) into the embedded
+    // map. Writers normalize stems into their OWN save target on the
+    // way out (writeCampaignHub/writeEditorMission's normalizedCustomStem),
+    // so a copy's hub.txt never points back at the official's art.
+    return std.fmt.allocPrint(allocator, "custom/{s}/{s}", .{ content_path, file_stem }) catch
         @panic("failed to mint custom sprite stem");
+}
+
+/// Whether a `data/` write path sits inside an existing hand-placed
+/// mirror campaign dir (`data/campaigns/<name>/...` with the dir present
+/// in the persistent tier) - writeFile's mirror-edit gate. Anything
+/// else under `data/` (a new campaign dir, a non-campaign path) is a
+/// game-created mirror attempt and stays refused.
+fn mirrorCampaignDirExists(file_source: *const FileSource, path: []const u8) bool {
+    const campaigns_prefix = "data/campaigns/";
+    if (!std.mem.startsWith(u8, path, campaigns_prefix)) return false;
+    const rest = path[campaigns_prefix.len..];
+    const name_end = std.mem.indexOfScalar(u8, rest, '/') orelse return false;
+    if (name_end == 0) return false;
+    var buf: [512]u8 = undefined;
+    const mirror_dir = std.fmt.bufPrint(&buf, "data/campaigns/{s}", .{rest[0..name_end]}) catch
+        return false;
+    const stat = file_source.persistent_dir.statFile(file_source.io, mirror_dir, .{}) catch
+        return false;
+    return stat.kind == .directory;
 }
 
 pub const FileSource = struct {
@@ -491,15 +513,18 @@ pub const FileSource = struct {
     }
 
     /// Read a file by content-root-relative path. Lookup order:
-    /// persistent dir -> embedded map (as-is; `assets/...` art) -> embedded
-    /// map under a `data/` prefix (campaign-bundled content: a path like
-    /// `campaigns/<c>/hubs/<h>/<s>.png` addresses the embedded
-    /// `data/campaigns/...` bytes). Always returns freshly allocated bytes
-    /// owned by the caller (embedded bytes are duped so the caller can free
-    /// uniformly). Returns `error.FileNotFound` if no layer has the path -
-    /// including for a path rejected by `isInvalidRelativePath` (a path
-    /// outside the content root is not addressable, so it is "not found";
-    /// see that fn for why the gate lives here).
+    /// persistent dir -> embedded map (as-is). The path IS the addressing
+    /// (the shipped-path rule: official content is addressed at its
+    /// `data/...` path, so a persistent file at the same literal path is
+    /// the hand-placed mirror - the one designed override of shipped
+    /// content - and there is no re-prefixing bridge; pre-split logs that
+    /// recorded official `campaigns/...` paths stop resolving, accepted
+    /// pre-release). Always returns freshly allocated bytes owned by the
+    /// caller (embedded bytes are duped so the caller can free uniformly).
+    /// Returns `error.FileNotFound` if no layer has the path - including
+    /// for a path rejected by `isInvalidRelativePath` (a path outside the
+    /// content root is not addressable, so it is "not found"; see that fn
+    /// for why the gate lives here).
     pub fn readFile(
         self: *const FileSource,
         allocator: std.mem.Allocator,
@@ -522,18 +547,6 @@ pub const FileSource = struct {
             return allocator.dupe(u8, bytes) catch @panic("failed to dupe embedded file bytes");
         }
 
-        // 4. embedded map under the `data/` prefix - campaign-bundled
-        // content addressed content-root-relative (see customAssetTail;
-        // `data/data/` is never a real key, so already-prefixed paths skip).
-        if (!std.mem.startsWith(u8, path, "data/")) {
-            const embedded_key = std.fmt.allocPrint(allocator, "data/{s}", .{path}) catch
-                @panic("failed to build embedded data/ lookup key");
-            defer allocator.free(embedded_key);
-            if (embedded_assets.map.get(embedded_key)) |bytes| {
-                return allocator.dupe(u8, bytes) catch @panic("failed to dupe embedded file bytes");
-            }
-        }
-
         return error.FileNotFound;
     }
 
@@ -541,10 +554,8 @@ pub const FileSource = struct {
     /// dir. Used by the startup-config fallback (see DESIGN → Error
     /// Handling): when a persistent-dir shadow of a shipped config file
     /// fails to parse, the loader retries against the embedded copy so a
-    /// broken override can't crash the game. Same lookup tiers as
-    /// `readFile` minus the persistent dir: embedded as-is, then embedded
-    /// under a `data/` prefix (so a content-root-relative campaign path
-    /// like `campaigns/<c>/campaign.txt` addresses its embedded copy).
+    /// broken override can't crash the game. The path is the embedded key
+    /// as-is (the shipped-path rule - no re-prefixing bridge).
     /// Returns `error.FileNotFound` if the path isn't in the embedded map.
     /// Always returns freshly allocated bytes (the caller owns them).
     pub fn readEmbeddedFile(
@@ -555,14 +566,6 @@ pub const FileSource = struct {
         _ = self; // the embedded map is a comptime-global, no instance state
         if (embedded_assets.map.get(path)) |bytes| {
             return allocator.dupe(u8, bytes) catch @panic("failed to dupe embedded file bytes");
-        }
-        if (!std.mem.startsWith(u8, path, "data/")) {
-            const embedded_key = std.fmt.allocPrint(allocator, "data/{s}", .{path}) catch
-                @panic("failed to build embedded data/ lookup key");
-            defer allocator.free(embedded_key);
-            if (embedded_assets.map.get(embedded_key)) |bytes2| {
-                return allocator.dupe(u8, bytes2) catch @panic("failed to dupe embedded file bytes");
-            }
         }
         return error.FileNotFound;
     }
@@ -769,7 +772,19 @@ pub const FileSource = struct {
         path: []const u8,
         bytes: []const u8,
     ) !void {
-        if (std.mem.startsWith(u8, path, "data/") or std.mem.startsWith(u8, path, "assets/")) {
+        // The shipped-path gate. `assets/` is flat-out refused (no
+        // designed override exists for art). `data/` is refused EXCEPT
+        // inside an ALREADY-EXISTING hand-placed mirror campaign dir
+        // (`data/campaigns/<name>/...` with the dir present in the
+        // persistent tier): the mirror's owner can keep editing it
+        // in place through the editors, but the game never CREATES a
+        // mirror - installing one is a manual act by policy (the
+        // override seam is hand-placed files, not game writes).
+        if (std.mem.startsWith(u8, path, "data/")) {
+            if (!mirrorCampaignDirExists(self, path)) {
+                @panic("FileSource.writeFile: refused write to shipped path - a data/ mirror is created by hand, never by the game");
+            }
+        } else if (std.mem.startsWith(u8, path, "assets/")) {
             @panic("FileSource.writeFile: refused write to shipped path - built-in data/assets are immutable");
         }
         // Same class as the shipped-path refusal above: every write caller
@@ -2736,22 +2751,25 @@ test "customAssetTail: the segment chain after custom/ is the path (stem or kind
     try testing.expect(customAssetTail("custom/") == null);
 }
 
-test "customStemForContentPath: mints the tail (data/ stripped) + round-trips customAssetTail" {
+test "customStemForContentPath: mints the tail (the path rides verbatim) + round-trips customAssetTail" {
     const allocator = testing.allocator;
-    // A dream mission dir (already content-root-relative).
+    // A dream mission dir (collection addressing).
     {
         const stem = customStemForContentPath("missions/uuid_Artists Den", "boss", allocator);
         defer allocator.free(stem);
         try testing.expectEqualStrings("custom/missions/uuid_Artists Den/boss", stem);
         try testing.expectEqualStrings("missions/uuid_Artists Den/boss", customAssetTail(stem).?);
     }
-    // An embedded (official campaign) dir: the data/ prefix is stripped -
-    // the minted tail addresses the embedded copy through readFile's
-    // data/-prefixed tier.
+    // An official campaign dir: the shipped-path prefix rides VERBATIM -
+    // the minted tail IS the art's read path, and a read at the shipped
+    // path goes persistent-first (a hand-placed mirror's art) into the
+    // embedded map. Writers normalize stems into their own save target,
+    // so a copy's files never point back at the official's art.
     {
         const stem = customStemForContentPath("data/campaigns/main_campaign/hubs/camp", "tree", allocator);
         defer allocator.free(stem);
-        try testing.expectEqualStrings("custom/campaigns/main_campaign/hubs/camp/tree", stem);
+        try testing.expectEqualStrings("custom/data/campaigns/main_campaign/hubs/camp/tree", stem);
+        try testing.expectEqualStrings("data/campaigns/main_campaign/hubs/camp/tree", customAssetTail(stem).?);
     }
 }
 
@@ -2790,9 +2808,9 @@ test "readFile: campaign-bundled content resolves through the embedded data/ tie
         try testing.expect(std.mem.indexOf(u8, bytes, name) != null);
     }
 
-    // And the customAssetTail shape addresses the same tier: derive one
-    // hub.txt under the campaign from the map keys (the tail + extension
-    // form is the read path for art; here we prove it resolves configs).
+    // A hub config at its shipped path resolves as-is (the tail +
+    // extension form is the read path for art; here we prove it resolves
+    // configs).
     const hub_prefix = try std.fmt.allocPrint(allocator, "{s}/hubs/", .{campaign_dirs[0]});
     defer allocator.free(hub_prefix);
     const keys = embeddedMapKeys(allocator);
@@ -2805,13 +2823,63 @@ test "readFile: campaign-bundled content resolves through the embedded data/ tie
         }
     }
     try testing.expect(hub_txt_key != null);
-    const hub_txt_tail = hub_txt_key.?[@min(hub_txt_key.?.len, "data/".len)..];
-    const config_via_tail = try file_source.readFile(allocator, hub_txt_tail);
+    const config_via_tail = try file_source.readFile(allocator, hub_txt_key.?);
     defer allocator.free(config_via_tail);
     try testing.expect(config_via_tail.len > 0);
 
+    // The re-prefixing bridge is GONE: a pre-split content-relative path
+    // into the official campaign no longer resolves (reads address the
+    // shipped path; old recorded paths stop here - accepted pre-release).
+    const stale_bridge_path = try std.fmt.allocPrint(
+        allocator,
+        "campaigns/{s}/campaign.txt",
+        .{campaign_dirs[0]["data/campaigns/".len..]},
+    );
+    defer allocator.free(stale_bridge_path);
+    try testing.expectError(error.FileNotFound, file_source.readFile(allocator, stale_bridge_path));
+
     // A path no tier has still misses cleanly.
     try testing.expectError(error.FileNotFound, file_source.readFile(allocator, "campaigns/nowhere/x.txt"));
+}
+
+test "mirrorCampaignDirExists: the mirror-edit gate's root rule" {
+    const allocator = testing.allocator;
+    var threaded_io = std.Io.Threaded.init(allocator, .{});
+    defer threaded_io.deinit();
+    const io = threaded_io.io();
+    const scratch = "zig-cache/test-mirror-gate";
+    const dir = std.Io.Dir.cwd().createDirPathOpen(io, scratch, .{
+        .open_options = .{ .access_sub_paths = true, .iterate = true },
+    }) catch @panic("failed to create scratch dir");
+    defer std.Io.Dir.cwd().deleteTree(io, scratch) catch {};
+    const file_source = FileSource.init(io, dir);
+
+    // A hand-placed mirror campaign dir (installed by hand - a raw
+    // Dir-handle write, never through FileSource.writeFile).
+    dir.createDirPath(io, "data/campaigns/mirror_x/hubs") catch
+        @panic("failed to create mirror dirs");
+    dir.writeFile(io, .{ .sub_path = "data/campaigns/mirror_x/campaign.txt", .data = "mirror" }) catch
+        @panic("failed to write the mirror campaign.txt");
+
+    // Inside the existing mirror: the gate opens (the owner can keep
+    // editing it in place through the editors).
+    try testing.expect(mirrorCampaignDirExists(
+        &file_source,
+        "data/campaigns/mirror_x/hubs/h/hub.txt",
+    ));
+    // A mirror dir that does not exist (the game creating a new one):
+    // the gate stays closed - installing a mirror is a manual act.
+    try testing.expect(!mirrorCampaignDirExists(
+        &file_source,
+        "data/campaigns/not_installed/campaign.txt",
+    ));
+    // Non-campaign data/ paths and collection paths never take the gate.
+    try testing.expect(!mirrorCampaignDirExists(&file_source, "data/other/x.txt"));
+    try testing.expect(!mirrorCampaignDirExists(&file_source, "campaigns/x/campaign.txt"));
+    // A FILE squatting the mirror-dir name (not a dir): closed.
+    dir.writeFile(io, .{ .sub_path = "data/campaigns/squatter", .data = "not a dir" }) catch
+        @panic("failed to write the squatter file");
+    try testing.expect(!mirrorCampaignDirExists(&file_source, "data/campaigns/squatter/x.txt"));
 }
 
 test "readFile/writeFile: hostile paths are rejected at the seam" {

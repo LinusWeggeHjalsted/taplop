@@ -820,7 +820,13 @@ pub fn saveCampaignEditor(
         .{ campaign_memo.uuid, sanitized_name },
     ) catch @panic("failed to format canonical campaign dir");
     var saved_dir = campaign_memo.dir;
-    if (!std.mem.eql(u8, campaign_memo.dir, canonical_dir)) {
+    // A hand-placed MIRROR save (the in-place branch resolving to the
+    // official's shipped `data/` path) never renames into the collection -
+    // the mirror stays where its owner put it; only collection-resident
+    // campaigns follow their names.
+    if (!std.mem.startsWith(u8, campaign_memo.dir, "data/") and
+        !std.mem.eql(u8, campaign_memo.dir, canonical_dir))
+    {
         if (history.file_source.renameDir(campaign_memo.dir, canonical_dir)) |_| {
             saved_dir = canonical_dir;
             // The session continues under the RENAMED dir (the fork
