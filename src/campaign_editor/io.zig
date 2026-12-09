@@ -521,6 +521,12 @@ pub fn clearCampaignSaveState(history: *GameStateHistory) void {
 /// The session's current save memo for a handle, if any (LAST-WINS - the
 /// delete handlers use it to record the on-disk dir of fresh content
 /// whose STATE dir is still empty).
+/// The session's memo for one content handle, LAST-WINS. Null for
+/// IN-PLACE saves: the list holds REDIRECT targets only (a copy's
+/// campaign/hub/mission identity + dir - minted, kept, renamed, or
+/// resolved early for imports); an in-place save's target IS the opened
+/// dir, so nothing is appended - consumers fall back to it
+/// (`effectiveCampaignDir` / the editor state's own dir).
 pub fn campaignSaveMemoFor(history: *GameStateHistory, handle: u32) ?types.CampaignSaveMemo {
     var latest: ?types.CampaignSaveMemo = null;
     for (history.session.campaign_save_memos) |memo| {

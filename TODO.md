@@ -788,6 +788,44 @@ Done items in DONE.md. Open:
       leftover emrun.py from an earlier run holds the port (the next
       emrun dies on "Address already in use" - kill the old server
       first).
+- **Release-web is a verification blind spot (session reflection,
+      found as the mint-collision bug)**: nothing in the pipeline ever
+      exercises a ReleaseFast web build - tests are headless native,
+      drives are Debug native/web - and the deployed Pages artifact was
+      the only release-web binary in existence, silently carrying a
+      deterministic save-corrupting bug (identical uuids minted inside
+      one save; DONE.md, "the addressing split" slices' diagnosis). The
+      fix wants to be a mechanism, not a habit: a post-build console
+      smoke riding `scripts/pages.sh` (or a sibling script run before
+      the deploy) - the save/reopen path is pre-GL, so even the
+      headless `node zig-out/web/taplop.js` route (AGENTS -> Running
+      the Game) could cover it cheaply.
+- **A semantic click verb for the console channel (session
+      reflection)**: drives address buttons by raw coordinates from
+      `report ui`, and the native and web menu layouts differ by one
+      button (web's Export Game shifts every y) - a carried-over
+      coordinate misfires, and the one-command-per-frame read-ahead
+      makes the failure confusing rather than loud (cost several
+      debugging rounds this session). A `click_action <name>` (or
+      reported-index) verb resolved against the interactive surfaces
+      kills the class; the AGENTS rule ("fresh report, then click") is
+      the manual half, this is the mechanism.
+- **A minimal-campaign fixture helper for campaign tests (session
+      reflection)**: campaign-editor tests keep re-learning the same
+      fixture shapes - seed the campaign at its CANONICAL dir name or
+      the root tidy relocates the whole tree mid-test; hub fixtures
+      need the proven-loadable `.!` layout or the hub loads NAMELESS
+      (both cost a debugging round-trip this session; the shapes are
+      recorded in the dir-tidy DONE entry). One
+      `test_harness.seedMinimalCampaignAt(dir)` (campaign.txt + one
+      hub + one mission, the shapes the loaders accept) would make
+      future campaign tests fixture-blind.
+- **A hand-placed mirror has no visibility (low priority, session
+      reflection)**: it silently overrides official content with zero
+      feedback anywhere - no browser annotation, no diagnostics record.
+      Consistent with "the mirror is a hand-made thing", but a player
+      who installed one (or forgot they did) gets no signal; a
+      campaign-browser note or a diagnostics line is the cheap version.
 - **Custom sprite-id prefix vs plain content paths (deferred question,
       flagged in review of the world-map background fix).** The `custom/`
       segment is the id-space discriminator between the two resolution
