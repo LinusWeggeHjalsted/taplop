@@ -18,6 +18,7 @@ working rules).
 - [Foundation (done)](#foundation-done)
 - [Error Handling](#error-handling)
 - [Audio](#audio)
+- [Audio voice pools (re-trigger overlap)](#audio-voice-pools-re-trigger-overlap)
 - [Animation](#animation)
 - [Documentation](#documentation)
 - [UI](#ui)
@@ -3641,6 +3642,40 @@ matching the shipped set's profile):
   instead of letting each action's layer be authored deliberately - the
   "belong, don't fit" call (AGENTS → Code Style).
 
+## Audio voice pools (re-trigger overlap)
+
+raylib's `PlaySound` restarts a still-playing `Sound`'s single buffer from
+sample 0, so a cue re-triggered inside its own duration chopped every play
+into its onset. The shipped undo/redo button layers exposed it: both are
+137ms while the synthetic key repeat re-fires every 40ms, so a held-key
+chain restarted each play 3-4 times before it could finish. The undo
+layer's loud onset made the chopping sound like a satisfying rapid-fire
+chain; the (reversed) redo layer's quiet fade-in left the middle plays
+inaudible - "only the first and last sound". The earlier observation that
+a longer undo sample behaved like redo was the same mechanism: any sample
+whose loud content arrives later than 40ms gets chopped into inaudibility.
+
+The fix (option A over re-shaping the assets): each cached sound in
+`src/raylib/audio.zig` is now a voice pool (`SoundVoices`) - the owning
+`Sound` plus `LoadSoundAlias` aliases (own buffer, shared sample data)
+played round-robin, so re-triggers overlap across voices instead of
+restarting one buffer. Pool size is derived per sound from its own
+duration and the game's fastest cue rate (`ceil(duration /
+key_repeat_interval) + 1`, clamped at `max_sound_voices = 8`), with
+`input.zig`'s `key_repeat_interval_microseconds` going `pub` for the
+derivation. Teardown unloads aliases before the owning sound (alias
+buffers point into the owner's data); alias creation degrades gracefully
+(a failed alias yields a smaller pool). The layer caches became
+non-optional `SoundVoices` values (misses were never stored anyway).
+
+Verified by console drives (the raylib seam is excluded from the headless
+suite): native full flow (new game -> hub tile moves -> 6 undo -> 6 redo
+round trip restoring the exact event/idle indexes, exit 0) and the web
+console channel (the same round trip on the emscripten/miniaudio side -
+WEB COMPILES ≠ WEB RUNS for the platform-seam change). The audible
+character (overlapping full samples instead of chopped onsets) left for
+the author to audition; asset-side onset shaping (option B) remains the
+fallback if the overlap reads mushy. All 1162 tests pass.
 ## Animation
 
 ### One-shot anim infrastructure + skill-icon pop (DONE)

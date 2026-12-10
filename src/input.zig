@@ -275,9 +275,12 @@ pub const PlayerInput = struct {
 /// Synthetic key-repeat cadence (see `InputState.KeyRepeatEntry`). A held
 /// key fires its first repeat after this delay, then repeats at this
 /// interval. Owns the cadence so players cannot gain a real-time advantage
-/// by twiddling OS key-repeat settings. Tuned from in-game feel.
+/// by twiddling OS key-repeat settings. Tuned from in-game feel. The
+/// interval is `pub` because the audio backend's voice-pool sizing derives
+/// from it (the fastest rate one sound can re-trigger at -
+/// raylib/audio.zig `voiceCountFor`).
 const key_repeat_initial_delay_microseconds: u64 = 300 * std.time.us_per_ms;
-const key_repeat_interval_microseconds: u64 = 40 * std.time.us_per_ms;
+pub const key_repeat_interval_microseconds: u64 = 40 * std.time.us_per_ms;
 
 /// Raw primary-pointer facts for the UI-resolution step (hit-testing, drag
 /// lifecycle). Deliberately semantic-free: main.zig decides what a press/

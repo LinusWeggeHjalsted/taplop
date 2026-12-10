@@ -944,11 +944,12 @@ scrubbing is silent. The architecture mirrors `PendingWrite`:
   device, loads all sfx bases via `loadWaveFromMemory` + `loadSoundFromWave`
   from the `FileSource` (never the filesystem - same seam as textures),
   loads + starts the music streams, then loads the sfx. The base cache
-  (`AutoHashMap(SoundId, ?rl.Sound)`) holds loaded bases; a missing audio
+  (`AutoHashMap(SoundId, ?SoundVoices)`) holds loaded bases; a missing audio
   file caches null and plays nothing - no fallbacks (unlike missing
   sprites → magenta; silence is the audio equivalent of an honest
   "not authored yet"). The skill/action/item
-  LAYER caches are lazy + hit-only (see layered cues). `deinitAudio` (called from
+  LAYER caches are lazy + hit-only (see layered cues; non-optional
+  `SoundVoices` values - a miss is simply an absent key). `deinitAudio` (called from
   `deinit`) unloads everything + closes the device. If the audio device
   can't open, `audio_ready` stays false and ALL audio methods no-op - the
   game runs silent, never crashes. **MUSIC LIFETIME GOTCHA:** raylib's
@@ -963,6 +964,24 @@ scrubbing is silent. The architecture mirrors `PendingWrite`:
   `playSound` is called, but no audio). The order in `initAudio` is: open
   device → load+start music → load sfx. No compile-time guard - reordering
   silently breaks sfx.
+- **Voice pools (re-trigger overlap).** raylib plays each `Sound` as a
+  SINGLE voice - `PlaySound` on a still-playing sound restarts its
+  buffer from sample 0 - so a cue re-triggered inside its own duration
+  would chop every play into its onset. The shipped undo/redo chains
+  exposed it: both layers are 137ms while the synthetic key repeat
+  re-fires at 40ms, so a held-key chain restarted each play 3-4 times
+  before it could finish - the undo layer's loud onset made the chopping
+  sound like a satisfying chain, while the (reversed) redo layer's quiet
+  fade-in left the middle plays inaudible ("only the first and last
+  sound"). Each cached sound is therefore a POOL (`SoundVoices`,
+  raylib/audio.zig): the owning `Sound` plus `LoadSoundAlias` aliases
+  (own buffer, shared sample data) played round-robin, so overlaps
+  spread across voices. Pool size is DERIVED per sound from its own
+  duration and the game's fastest cue rate - `ceil(duration /
+  key_repeat_interval) + 1` headroom, clamped at `max_sound_voices`
+  (8) - so a re-trigger always finds a voice whose previous play
+  finished. Teardown unloads aliases BEFORE the owning sound (alias
+  buffers point into the owner's data).
 - **Layered music (intensity stack).** `music_layers: []MusicLayer` - index
   0 is the base track (`assets/audio/music/ambient`), 1..N are intensity
   layers (`assets/audio/music/ambient_layer_1..N`, probed at init until the
