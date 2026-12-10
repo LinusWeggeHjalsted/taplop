@@ -862,7 +862,12 @@ pub fn buildVendorPanel(
         const current = types.itemStatValue(selected.item, stat).?;
         const maximum = types.itemStatMax(stat);
         const maxed = current >= maximum;
-        const cost = upgrade_mod.rungCostSplit(upgrade_model, stat, functions.getSalvageDefinition(selected.item, salvage_definitions), current);
+        // A maxed stat has no next rung to price - the empty split draws
+        // no cost icons, and the MAX strip below never reads `cost`.
+        const cost = if (maxed)
+            types.Materials{}
+        else
+            upgrade_mod.rungCostSplit(upgrade_model, stat, functions.getSalvageDefinition(selected.item, salvage_definitions), current);
         const affordable = upgrade_mod.canAffordMaterials(materials, cost);
 
         // The info line: the stat label left, the current/max value after
@@ -2383,27 +2388,9 @@ test "buildEntityInspectPanel: active effects emit 128px icons" {
 /// tests pin the same numbers' exactness; here they only need to be
 /// self-consistent with the derived expectations).
 const vendor_test_model: types.UpgradeModel = .{
-    .materials_per_mission_per_wallet = 27,
-    .b_line_mission_count = 3,
-    .campaign_mission_count = 66,
-    .alpha_thousandths = blk: {
-        var values: [types.item_stat_count]u32 = @splat(0);
-        values[@backingInt(types.ItemStatField.weapon_damage)] = 300;
-        values[@backingInt(types.ItemStatField.spell_damage)] = 600;
-        values[@backingInt(types.ItemStatField.health_bonus)] = 54;
-        values[@backingInt(types.ItemStatField.defense_bonus)] = 54;
-        values[@backingInt(types.ItemStatField.damage_bonus)] = 54;
-        values[@backingInt(types.ItemStatField.pickup_radius_bonus)] = 54;
-        values[@backingInt(types.ItemStatField.speed_bonus)] = 54;
-        break :blk values;
-    },
-    .starter_stat_values = blk: {
-        var values: [types.item_stat_count]u32 = @splat(0);
-        values[@backingInt(types.ItemStatField.weapon_damage)] = 3;
-        values[@backingInt(types.ItemStatField.spell_damage)] = 3;
-        values[@backingInt(types.ItemStatField.health_bonus)] = 1;
-        break :blk values;
-    },
+    .curve_base_parts = 2,
+    .curve_growth_thousandths = 2000,
+    .stat_multiplier_thousandths = @splat(1000),
 };
 
 /// The salvage definitions the vendor tests read: the shipped sword +

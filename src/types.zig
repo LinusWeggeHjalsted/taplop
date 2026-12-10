@@ -2278,18 +2278,17 @@ pub const max_pickup_radius: u32 = 5;
 pub const max_boots_speed: u32 = 2;
 
 /// Upgrade-model config bounds (data/upgrade_model.txt - see DESIGN →
-/// Gear Upgrading): the income rate R (materials per wallet per mission),
-/// the tier-frontier mission anchors, and the per-stat α weights
-/// (thousandths). Generous headroom over the shipped values (27 / 3 / 66
-/// / ≤ 600) while keeping the price arithmetic's integer intermediates
-/// comfortably bounded.
-pub const max_upgrade_income_rate: u32 = 1000;
-pub const max_upgrade_mission_count: u32 = 10000;
-pub const max_upgrade_alpha_thousandths: u32 = 10000;
-/// The per-rung growth factor's bound: 1000 (no growth) .. 2000 (doubling
-/// each rung). The price arithmetic compounds it saturating, so the bound
-/// is a sanity clamp, not an overflow guard.
-pub const max_upgrade_rung_growth_thousandths: u32 = 2000;
+/// Gear Upgrading): the curve base (c_1, in parts), the curve growth
+/// factor, and the per-stat multipliers (thousandths). Generous headroom
+/// over the shipped values (2 / 2000 / 1000) while keeping the price
+/// arithmetic's integer intermediates comfortably bounded.
+pub const max_upgrade_curve_base_parts: u32 = 10000;
+/// The curve growth factor's bounds: 1000 (no growth) .. 4000 (×4 per
+/// curve slot). The price arithmetic compounds it saturating, so the
+/// bound is a sanity clamp, not an overflow guard; the floor keeps the
+/// curve from decaying (late power would get CHEAPER).
+pub const max_upgrade_curve_growth_thousandths: u32 = 4000;
+pub const max_upgrade_stat_multiplier_thousandths: u32 = 10000;
 
 /// One of the entity's unbounded base stats (the inspector's numeric
 /// fields - see DESIGN → Level Editor → Inspector fields).
@@ -2320,38 +2319,28 @@ pub const ItemStatField = enum {
 
 pub const item_stat_count = @typeInfo(ItemStatField).@"enum".field_names.len;
 
-/// The upgrade-economy model (DESIGN → Gear Upgrading): the authored
-/// constants from `data/upgrade_model.txt` plus the derived standard
-/// starting values. A value type - no allocation, nothing to free. The
-/// wealth-gap price fns over this model live in `src/upgrade.zig`.
+/// The upgrade-economy model (DESIGN → Gear Upgrading): the shared cost
+/// curve + the per-stat multipliers, authored in
+/// `data/upgrade_model.txt`. A value type - no allocation, nothing to
+/// free. The price fns over this model live in `src/upgrade.zig`.
 ///
 /// The all-zero default is a legal degenerate model (every price 0);
 /// real histories load the config. Tests that never open the vendor
 /// panel can pass `.{}`.
 pub const UpgradeModel = struct {
-    /// R - materials per wallet per mission of progression (the measured
-    /// clone/pickup rate; DESIGN → Gear Upgrading → The income model).
-    materials_per_mission_per_wallet: u32 = 0,
-    /// The b-line anchor mission: the 75% tier ("T(3)" in the design).
-    b_line_mission_count: u32 = 0,
-    /// The campaign-completion mission: the 100% tier ("T(66)").
-    campaign_mission_count: u32 = 0,
-    /// Per-stat wallet-binding weights, in thousandths (the α solve).
-    /// The shipped values are the retired linear ladder's solve, kept as
-    /// provisional tuning starting points (the audit script re-solves).
-    alpha_thousandths: [item_stat_count]u32 = @splat(0),
-    /// The per-rung price growth factor, in thousandths (1250 = each
-    /// successive rung ×1.25). The wealth gap alone prices the ladder
-    /// LINEARLY in v through the mid segment (the quadratic W cancels
-    /// against the linearly-spaced frontier); this compounds the price
-    /// exponentially in v - keyed on (v − s_stat), so the first rung above
-    /// starter gear is unmultiplied and the early-paycheck anchor holds.
-    /// 1000 = no growth.
-    rung_growth_thousandths: u32 = 1000,
-    /// s_stat - the standard starting value per stat, DERIVED from the
-    /// new-player template's equipped gear at session setup (no
-    /// hand-maintained constant).
-    starter_stat_values: [item_stat_count]u32 = @splat(0),
+    /// c_1 - the first curve slot's cost in parts: every stat's 0→1 rung
+    /// costs exactly this (the cheap first point), and it is the
+    /// geometric base of the whole curve - c_i = base · g^(i−1)
+    /// (DESIGN → Gear Upgrading → The cost curve).
+    curve_base_parts: u32 = 0,
+    /// g - the per-slot growth factor in thousandths (2000 = doubling:
+    /// c = 2, 4, 8, ..., 1024). 1000 = flat.
+    curve_growth_thousandths: u32 = 1000,
+    /// Per-stat price multipliers in thousandths - the wallet-balance
+    /// dial (the retired model's α role). 1000 = the shared curve
+    /// unmultiplied; tuned via the audit script's demand-vs-income
+    /// residual.
+    stat_multiplier_thousandths: [item_stat_count]u32 = @splat(0),
 };
 
 /// The standalone display label for an item stat (capitalized first

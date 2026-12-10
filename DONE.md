@@ -25,6 +25,7 @@ working rules).
 - [Dev Tools](#dev-tools)
 - [UI (additional)](#ui-additional)
 - [Gameplay balance](#gameplay-balance)
+- [gear upgrading: the cost-curve rework](#gear-upgrading-the-cost-curve-rework)
 - [Clones (clone system)](#clones-clone-system)
 - [Art migration](#art-migration)
 - [Settings screen](#settings-screen)
@@ -5805,6 +5806,49 @@ idle against a temp-dir FileSource seeded with a fake autosave, then scans
 for a backup file. Verified by reverting the fix (test fails - no backup
 found) and re-applying (test passes). DESIGN note updated to record the
 push-ordering constraint.
+
+## gear upgrading: the cost-curve rework
+
+The upgrade price model was fully replaced (the user's design): the
+wealth-gap formula over the tier frontier - frontierMission, the W-gap
+arithmetic, the growth factor, the per-stat alpha solve - died in favor
+of ONE shared cost curve sliced per stat capacity. The curve is ten
+geometric slots c_1..c_10 (shipped: c_1 = 2, doubling - 2, 4, ...,
+1024, sum 2046); a stat's capacity M slices it with the "cheap first
+point" rule: rung 0->1 costs c_1 alone for every stat, and the other
+nine slots spread over the remaining M-1 rungs as evenly as possible,
+odd slots on the LAST rung (M=10 direct translation; M=5 sizes
+1,2,2,2,3; M=2 sizes 1,9 - speed 0->1 trivial, 1->2 the single biggest
+purchase in the game, the previous design's deliberate outlier
+preserved). Invariant: every capacity partitions slots 1..10 exactly,
+so every stat costs the same total (2046) from 0 to max, and prices
+key on the current value alone - starter gear and drops pre-pay their
+slots (found gear stays pre-bought rungs).
+
+Config: data/upgrade_model.txt went to format v3 - CostCurve
+(curve_base_parts 2, curve_growth_thousandths 2000) + StatMultipliers
+(one per stat, thousandths, all 1000 pending tuning - the retired
+alpha's role as the wallet-balance dial). The income constants (R = 27,
+b-line 3, campaign 66) left the config with the frontier: pricing no
+longer consumes them; the audit script (still TODO) carries them as
+its income reference. The starter-stat derivation
+(starterStatValuesFromGear + the session-setup new-player parse) died
+with the frontier - the curve prices from the current value, so no
+starter values exist.
+
+Two suite catches during the rework: the vendor panel priced the rung
+of a MAXED stat (the new rungSlotRange fail-fast panicked - the panel
+now skips pricing a maxed row, which also removes the phantom cost
+icons the old model drew there), and the saturation clamp fired AFTER
+the round-half-up doubling (a saturated u128 numerator overflows the
+2*raw arithmetic even though its quotient fits - the clamp now fires
+at half-max BEFORE the arithmetic).
+
+Console-drive verification (native, scratch dir): a seeded save
+(200/200 wallets) loaded through the browser, the vendor panel opened,
+the sword's 3->4 rung purchased for exactly the model price (16 parts
+= 4 wood + 12 metal, wallets 200/200 -> 196/188), and the purchase
+undo/redo round trip restored the stat exactly. All 1161 tests pass.
 
 ## Clones (clone system)
 

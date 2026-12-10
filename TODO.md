@@ -284,24 +284,22 @@ multi-salvage - all DONE (DONE.md). Open:
 
 ## Gear Upgrading
 
-Design SETTLED - see DESIGN → Gear Upgrading (the income model extracted
-from the clone economy, the two anchors, the ONE wealth-gap cost formula
-over the tier frontier - mid-game and tail unified at the implementation-
-design pass, replacing the generated tail table - the α solve,
-drops-as-pre-bought-rungs, the vendor panel + display settles).
-Implementation underway; slices in dependency order:
+Design SETTLED - see DESIGN → Gear Upgrading (the income model as the
+audit's reference, the two anchors as tuning targets, the shared
+doubling cost curve sliced per stat capacity - the "cheap first point"
+slicing, c_1 = 2 + doubling, per-stat multipliers all 1000 pending
+tuning, drops-as-pre-bought-rungs, the vendor panel + display
+settles). The retired wealth-gap/frontier/α model was fully replaced
+(DONE.md, "gear upgrading: the cost-curve rework"). Remaining:
 
 - [ ] audit report script (the sound_report.sh pattern): demand curve per
-      wallet vs W(m), α re-solve + emit, end-state identity error -
-      audits with zero boss drops today, re-audits when the drop table
-      lands (replaces the retired generated tail-price table; UNBLOCKED).
-- [ ] tuning follow-ups: re-measure R when enemy-gear richness or
-      utility-skill density changes; playtest the drip feel (the α dials).
-      OPEN (the polish-pass playtest): the armor α is still the retired
-      shape's 54 thousandths - the growth curve fixed the per-rung SHAPE
-      (defense 2 → 5 → 9) but defense rung 1 remains 2 parts (the
-      cheap-drip doctrine). Raise the armor α (54 → ~150 puts defense at
-      6 → 14 → 25) or leave it to the audit-solve session's re-solve.
+      wallet vs W(m), per-stat-multiplier re-solve + emit, end-state
+      residual - audits with zero boss drops today, re-audits when the
+      drop table lands (UNBLOCKED; the script carries the income
+      constants R = 27, b-line 3, campaign 66).
+- [ ] tuning follow-ups: playtest the shipped curve (doubling, all
+      multipliers 1) and adjust via the multipliers; re-measure R when
+      enemy-gear richness or utility-skill density changes.
 
 ## Post-game Rewards & Cosmetics
 

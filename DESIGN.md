@@ -94,8 +94,8 @@ next session meets it as a surprise instead of a known.
 - [Gear Upgrading (the upgrade economy + hub vendor panel)](#gear-upgrading-the-upgrade-economy--hub-vendor-panel)
   - [The income model (extracted from the clone design)](#the-income-model-extracted-from-the-clone-design)
   - [The anchors](#the-anchors)
-  - [The cost ladder (one formula: wealth-gap pricing over the frontier)](#the-cost-ladder-one-formula-wealth-gap-pricing-over-the-frontier)
-  - [The tail + tier frontier (75% → 100%)](#the-tail--tier-frontier-75--100)
+  - [The cost ladder (one curve, sliced per capacity)](#the-cost-ladder-one-curve-sliced-per-capacity)
+  - [The audit (demand vs income - the tuning surface)](#the-audit-demand-vs-income---the-tuning-surface)
   - [Drops: found gear is pre-bought rungs](#drops-found-gear-is-pre-bought-rungs)
   - [The surface: vendor NPC + two-column panel](#the-surface-vendor-npc--two-column-panel)
   - [Audit identities (the tuning tools)](#audit-identities-the-tuning-tools)
@@ -4755,9 +4755,10 @@ So a clone is a permanent, compounding material factory keyed by mission.
 Gear upgrading is the player's POWER progression: materials earned through
 the clone economy are spent at a hub vendor NPC to raise the stats of
 equipped or carried gear. Found loot provides variety and materials, not
-power; authored boss gear provides the big jumps; an on-pace player who
-completes the campaign ends it exactly fully maxed with empty wallets.
-Implementation is underway (TODO → Gear Upgrading) - this section is the
+power; authored boss gear provides the big jumps; the anchors below name
+the target end-state (fully maxed, wallets drained at campaign
+completion) that the per-stat multipliers are TUNED toward - the curve
+makes it a dial, not a formula consequence. Implementation is underway (TODO → Gear Upgrading) - this section is the
 settled design. All prices are tuning starting points; the anchors and
 audit identities at the end are the invariants.
 
@@ -4800,6 +4801,10 @@ at pickup, so all of it is part of the measured rate. Consequences:
 - The pickup accumulator only counts items that fit; overflow stays on
   the ground and silently depresses the measured rate - absorbed into
   the measurement, but a content lever to know about.
+- R and the anchor mission counts are DESIGN-TIME constants: the
+  cost-curve pricing no longer consumes them (the retired wealth-gap
+  model did), so they left `data/upgrade_model.txt` - the audit script
+  (below) carries them as its income reference.
 - Knowledge's real sources are amulets/staves/idols plus enemy utility
   tomes - the uniform-0.6 knowledge assumption is softened by the tome
   stream but stays content-dependent (spell upgrades are the de-facto
@@ -4816,124 +4821,91 @@ at pickup, so all of it is part of the measured rate. Consequences:
   (every mission, every boss, spends everything) completes it exactly
   fully maxed with empty wallets. Skipped bosses and optional missions
   are slack in both directions.
-- Between the anchors the tier frontier climbs linearly (below); drops
-  make it a staircase (jumps at bosses).
+- The anchors are TUNING TARGETS for the per-stat multipliers, no longer
+  a formula's built-in consequence (the retired frontier priced rungs by
+  WHEN the on-pace player crossed them; the curve prices by position
+  alone). The audit script reports how far the shipped curve +
+  multipliers land from them.
 
-### The cost ladder (one formula: wealth-gap pricing over the frontier)
+### The cost ladder (one curve, sliced per capacity)
 
 Every price is a pure function of (stat, current value) plus config -
-static, deterministic, replay-trivial. ONE formula prices the whole
-ladder, mid-game and tail alike (unified at the implementation-design
-pass; the retired shape was a linear mid-ladder plus a generated tail
-table): each rung costs its wallets' share of the WEALTH GAP between the
-tier frontier's crossings at the rung's endpoint values. Because W is
-quadratic, the escalation is automatic - mid rungs cost tens of parts,
-late rungs thousands ("stats closer to max cost significantly more"
-falls out of the income curve, not a ratio knob) - and the ladder is
-anchored at the standard starting stats, so the first point above
-starter gear costs ~one early paycheck:
+static, deterministic, replay-trivial. ONE cost curve prices every rung
+of every stat: ten slots c_1..c_10, geometric - c_i = base · g^(i−1)
+(shipped: c_1 = 2, g = 2, the doubling curve 2, 4, 8, ..., 1024, Σ =
+2046). A stat's capacity M slices the curve into rungs (the "cheap
+first point" slicing):
 
-```
-cost(stat, v → v+1) = α_stat · K · ( W(m(f(v+1))) − W(m(f(v))) ) · g^(v − s_stat)   [parts]
-f(v) = v / itemStatMax(stat)          the endpoint's tier fraction
-g     = rung_growth_thousandths/1000  the per-rung growth factor (v2)
-```
+- The FIRST rung (0→1) costs exactly c_1 for every stat - the
+  affordable early point.
+- The remaining 9 slots spread over the remaining M−1 rungs as evenly
+  as possible, the odd slots on the LAST rungs (the tail premium):
+  - M=10: 1,1,1,1,1,1,1,1,1,1 - rung v→v+1 costs c_(v+1) (the direct
+    translation between cost and value).
+  - M=5: 1,2,2,2,3 - rung m→m+1 costs c_(2m+1)+c_(2m+2), the final
+    rung the triple c_8+c_9+c_10.
+  - M=2: 1,9 - speed 0→1 is trivial, 1→2 the rest.
 
-`m(f)` is the tier frontier - the mission at which fraction f of max
-is the on-pace tier. Piecewise-linear, one rule for every stat (no
-per-stat tables), all three anchors exact (R, the growth factor, and
-the b-line + campaign mission counts come from
-`data/upgrade_model.txt`):
+Invariant: every capacity's rungs partition slots 1..10 exactly, so
+EVERY STAT COSTS THE SAME TOTAL (Σc_i = 2046 at the shipped curve) from
+0 to max, regardless of capacity - low-capacity stats just pay in
+bigger lumps. And because prices key on the current value ALONE, both
+starter gear and drops pre-pay the slots below where they sit (a
+starter weapon at 3 has consumed c_1..c_3 and prices from c_4; "found
+gear is pre-bought rungs" unchanged).
 
-```
-m(f) = b_line · (f − f_s) / (0.75 − f_s)                    f ≤ 0.75
-m(f) = b_line + (campaign − b_line) · (f − 0.75) / 0.25     f ≥ 0.75
-```
+Worked example (the shipped curve, unmultiplied):
 
-with f_s = s_stat / max the starter's fraction. The tail landings
-reproduce the original analysis exactly: a 10-stat's value-8 rung
-completes at m = 15.6 ≈ 16, value-9 at ≈ 41, value-10 at m = 66. The
-mid segment prices LINEARLY in v on the wealth gap alone (the W-gap
-across evenly spaced frontier points is R·spacing·(v − s) plus a small
-constant - the quadratic W cancels against the linearly-spaced
-frontier), which is what the retired linear ladder
-(`α·K·R·(1 + (v − s)·d)`) approximated. The GROWTH FACTOR is the
-answer to that flatness: it compounds each successive rung
-exponentially in v (the shipped g = 1.25 = ×1.25 per rung), keyed on
-(v − s_stat) so the first rung above starter gear is unmultiplied and
-the early-paycheck anchor holds. All arithmetic is exact
-integer/rational with saturating compounding (no floats - the
-gameplay-integers rule); prices are exact integers by the rounding rule
-below.
+| rung | 10-max | 5-max | 2-max (speed) |
+|---|---|---|---|
+| 0→1 | 2 | 2 | 2 |
+| 1→2 | 4 | 12 (c_2+c_3) | 2044 (c_2+...+c_10) |
+| 3→4 | 16 | 48 (c_4+c_5) | - |
+| 4→5 | 32 | 1792 (c_8+c_9+c_10) | - |
+| 9→10 | 1024 | - | - |
 
-- **s_stat** - the standard starting value per stat (weapons/spell 3,
-  health 1, minors/speed 0), DERIVED from `data/new_player.txt` at load -
-  no hand-maintained constant.
-- **K** - the number of materials in the item kind's salvage split
-  (weapons use their weapon-type salvage definition). The cost splits
-  across those materials in the salvage ratio - upgrading a sword is
+- **Per-stat multipliers** (`StatMultipliers` in
+  `data/upgrade_model.txt`, thousandths) scale the curve per stat - the
+  retired model's α role, the wallet-balance dial. Shipped at 1000
+  (the shared curve unmultiplied) pending playtest; the audit script
+  re-solves them toward the anchors.
+- **The salvage split** is unchanged: a rung's total splits across the
+  item kind's materials in the salvage ratio - upgrading a sword is
   metal-heavy, a staff knowledge+wood, boots cloth+leather - mirroring
-  what salvaging that item yields. Integer rounding: the per-rung total
-  is round-half-up of the exact rational cost; floor each material's
-  share, distribute the difference by largest fraction, ties broken by
-  material order (deterministic).
-- **α_stat** - the wallet-binding solve at the b-line anchor: demand
-  from starter gear to the 75% tier (all equipped items) is distributed
-  so every wallet drains to exactly zero at the tier. The ranking is
-  forced by the wallet mix (four armor pieces draw cloth+leather vs two
-  weapons on wood+metal vs one amulet on knowledge, against uniform
-  income) and independently reads as design intent - survivability is a
-  cheap drip, weapon points are weighty, spell points are premium.
-  Per-stat α is the wallet-mix balancer. The values shipped in
-  `data/upgrade_model.txt` (thousandths) are the retired linear shape's
-  solve, kept as PROVISIONAL tuning starting points: the audit script
-  re-solves them against the wealth-gap shape and reports the
-  wallet-binding residual (how far each wallet lands from exactly zero
-  at the b-line).
-
-Worked example - a sword at the shipped provisional α (300 thousandths,
-K = 2, split 1 wood : 3 metal, growth ×1.25), showing the escalation
-character (each successive rung compounds):
-
-| sword rung | price (provisional α) |
-|---|---|
-| 3→4 | 9 parts (2 wood + 7 metal) - the unmultiplied first rung |
-| 4→5 | 20 parts (5 + 15) |
-| 6→7 (the b-line) | 60 parts (15 + 45) |
-| 7→8 (first tail rung) | 4928 parts |
-| 9→10 (final rung) | 83,939 parts - multiple plateau paychecks |
-
+  what salvaging that item yields. Integer rounding: floor each
+  material's share, distribute the difference by largest fractional
+  remainder, ties broken by material order (deterministic). The retired
+  ×K wallet-count factor died with the wealth-gap model - a rung's
+  cost is the curve slice, not wallets × wealth share.
 - **Ladders are keyed by stat, shared across item kinds** - health_bonus
   prices identically on coat/gloves/pants/boots; weapon_damage prices
   identically across weapon types (only the split varies). A stat the
   kind doesn't carry never appears; skill tomes carry none and are
   excluded from the panel by construction.
-- **Speed is the deliberate outlier**: 0→1 lands at m = 2 and costs ~3
-  parts (trivial); 1→2 lands at f = 1.0 → m = 66, a tail purchase
-  automatically - the single biggest purchase in the game, and never on
-  dropped boots in the official campaign (custom missions are
-  unrestricted; `itemStatMax` still bounds them).
+- **Speed is the deliberate outlier**: 0→1 costs c_1 alone (2 parts -
+  trivial; the previous design's feel preserved), 1→2 costs the
+  remaining nine slots (2044 parts) - the single biggest purchase in
+  the game, and never on dropped boots in the official campaign (custom
+  missions are unrestricted; `itemStatMax` still bounds them).
+- All arithmetic is exact integer/rational with saturating multiplies
+  (no floats - the gameplay-integers rule); the rung total is
+  round-half-up of the exact rational, and a degenerate hand-built
+  model saturates to an unaffordable price rather than overflowing.
 
-### The tail + tier frontier (75% → 100%)
+### The audit (demand vs income - the tuning surface)
 
-The frontier climb is the m(f) rule above; the tail windows are the
-W-gaps between its crossings - ≈ 3.5k (m 3→16), ≈ 19.6k (16→41), ≈ 36.5k
-(41→66) parts per wallet - so late rungs cost thousands of parts each
-(multiple plateau paychecks) while mid rungs cost tens. Tail prices are
-no longer a separately GENERATED table (the retired plan): they derive
-from the same formula at load. What the boss drop table still owns is
-TUNING, not derivation: drops pre-pay tail rungs (below), so the
-end-state identity holds only at the solved α against the actual drop
+The pricing formula no longer references income, so the anchors are
+reached by TUNING, not derivation: the audit script (the
+sound_report.sh pattern) derives the full per-wallet demand curve from
+the curve prices + salvage splits + the drop schedule, diffs it against
+W(m) at every m (R = 27, b-line 3, campaign 66 - the script's own
+income constants), re-solves the per-stat multipliers toward the
+anchors, and reports the end-state residual (starter + drops +
+purchases vs the 100% tier at m=66). It is UNBLOCKED: it audits with
+zero boss drops today and re-audits whenever the drop schedule
+changes. What the boss drop table owns is TUNING: drops pre-pay tail
+rungs (below), so the end-state holds only against the actual drop
 schedule.
-
-The design-time script (the sound_report.sh pattern) is therefore the
-AUDIT, not the generator: it derives the full per-wallet demand curve
-from the model constants, diffs it against W(m) at every m, re-solves
-and emits the α values, and reports the end-state identity error
-(starter + drops + purchases vs the 100% tier at m=66). It is UNBLOCKED:
-it audits with zero boss drops today and re-audits whenever the drop
-schedule changes. The doc ships the solve machinery + the audit
-identities.
 
 ### Drops: found gear is pre-bought rungs
 
@@ -5013,7 +4985,8 @@ power - starter + drops + purchases - however the points got there.
 ### Audit identities (the tuning tools)
 
 - **Wallet-binding at m=3**: cumulative demand from starter gear to the
-  75% tier drains all five wallets to zero simultaneously (the α solve).
+  75% tier drains all five wallets to zero simultaneously (the
+  per-stat-multiplier solve).
 - **End-state identity**: starter + 12 boss drops + purchases = the 100%
   tier at m=66, purchased demand ≈ W(66) − drop-covered rung shares.
 - The full-loadout demand curve is diffable against W(m) at every m -

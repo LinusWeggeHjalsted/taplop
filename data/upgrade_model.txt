@@ -1,17 +1,15 @@
 Metadata
-file_format_version 2
+file_format_version 3
 
-IncomeModel
-materials_per_mission_per_wallet 27
-b_line_mission_count 3
-campaign_mission_count 66
-rung_growth_thousandths 1250
+CostCurve
+curve_base_parts 2
+curve_growth_thousandths 2000
 
-Alpha
-weapon_damage 300
-spell_damage 600
-health_bonus 54
-defense_bonus 54
-damage_bonus 54
-pickup_radius_bonus 54
-speed_bonus 54
+StatMultipliers
+weapon_damage 1000
+spell_damage 1000
+health_bonus 1000
+defense_bonus 1000
+damage_bonus 1000
+pickup_radius_bonus 1000
+speed_bonus 1000

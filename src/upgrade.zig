@@ -1,11 +1,10 @@
-//! The wealth-gap upgrade price model (DESIGN → Gear Upgrading): the tier
-//! frontier, the per-rung cost over the wealth curve, the salvage-ratio
-//! split of a cost across material wallets, and the starter-stat
-//! derivation from the new-player template's gear. Pure integer/rational
-//! arithmetic over the session-resident `types.UpgradeModel` +
-//! `SalvageDefinition` - no floats (the gameplay-integers rule), no
-//! allocation. The design-time audit script re-derives the same demand
-//! curve for tuning (see TODO → Gear Upgrading).
+//! The upgrade price model (DESIGN → Gear Upgrading): the shared 10-slot
+//! cost curve, the per-capacity rung slicing, the per-stat multiplier,
+//! and the salvage-ratio split of a rung's cost across material wallets.
+//! Pure integer/rational arithmetic over the session-resident
+//! `types.UpgradeModel` + `SalvageDefinition` - no floats (the
+//! gameplay-integers rule), no allocation. The design-time audit script
+//! re-derives the demand curve for tuning (see TODO → Gear Upgrading).
 
 const std = @import("std");
 const types = @import("types.zig");
@@ -16,121 +15,127 @@ const SalvageDefinition = types.SalvageDefinition;
 
 const material_type_count = @typeInfo(types.MaterialType).@"enum".field_names.len;
 
-/// The b-line tier fraction, 75% - the frontier's knee (the design's
-/// T(3) anchor). Structural like `itemStatMax`, not config.
-const b_line_tier_fraction_numerator: u32 = 3;
-const b_line_tier_fraction_denominator: u32 = 4;
+/// The curve's slot count - the c_1..c_10 ladder every stat's upgrade
+/// cost is sliced from. Structural: the scale factor of the 10-max
+/// capacities (`itemStatMax`); the slicing below assumes it.
+const curve_slot_count: u32 = 10;
 
-/// A frontier mission as an exact non-negative rational.
-const FrontierMission = struct {
-    numerator: u64,
-    denominator: u64,
+/// An inclusive 1-based curve slot range.
+const RungSlotRange = struct {
+    lo: u32,
+    hi: u32,
 };
 
-/// The tier frontier: the mission at which `value` of `stat` is the
-/// on-pace tier. Piecewise-linear in the tier fraction, one rule for
-/// every stat (DESIGN → Gear Upgrading → The cost ladder):
+/// The 1-based curve slots covered by rung `value` → value+1 of a stat
+/// with capacity `maximum` (DESIGN → Gear Upgrading → The cost curve):
+/// the FIRST rung takes slot 1 alone (every stat's 0→1 costs exactly
+/// c_1 - the cheap first point), and the remaining 9 slots spread over
+/// the remaining M−1 rungs as evenly as possible, the odd slots on the
+/// LAST rungs (the tail premium). The three shipped capacities:
 ///
-///   m(f) = b_line · (f − f_s) / (0.75 − f_s)                   f ≤ 0.75
-///   m(f) = b_line + (campaign − b_line) · (f − 0.75) / 0.25    f ≥ 0.75
+///   M=10: 1,1,1,1,1,1,1,1,1,1   (rung v→v+1 costs c_(v+1))
+///   M=5:  1,2,2,2,3              (rung m→m+1 costs c_(2m+1)+c_(2m+2),
+///                                 final rung the triple c_8+c_9+c_10)
+///   M=2:  1,9                    (speed 0→1 trivial, 1→2 the rest)
 ///
-/// with f = value/max and f_s = starter/max. All three anchors exact:
-/// the starter at m = 0, the 75% b-line at m = b_line, the 100% tier at
-/// m = campaign. The rationals below are the fraction rule scaled
-/// through f = value/max (so the denominators are `max`-shaped, not
-/// normalized - callers only ever consume the pair through the gap
-/// arithmetic).
-pub fn frontierMission(
-    model: UpgradeModel,
-    stat: ItemStatField,
-    value: u32,
-) FrontierMission {
-    const maximum = types.itemStatMax(stat);
-    const starter = model.starter_stat_values[@backingInt(stat)];
-    if (value <= starter) return .{ .numerator = 0, .denominator = 1 };
-
-    // The segment is chosen by the tier fraction: f ≤ 0.75 exactly when
-    // 4·value ≤ 3·maximum. u64 arithmetic throughout - the public entry
-    // takes arbitrary u32 values.
-    if (4 * @as(u64, value) <= 3 * @as(u64, maximum)) {
-        // m = b_line · 4·(value − starter) / (3·maximum − 4·starter). A
-        // starter at or above 75% of max is a degenerate configuration
-        // no real stat reaches; fail fast rather than misprice.
-        const denominator: i64 = 3 * @as(i64, maximum) - 4 * @as(i64, starter);
-        if (denominator <= 0) @panic("upgrade frontier degenerate: starter stat at or above the 75% tier");
-        return .{
-            .numerator = 4 * @as(u64, model.b_line_mission_count) * (value - starter),
-            .denominator = @intCast(denominator),
-        };
-    }
-    // m = b_line + (campaign − b_line) · (4·value − 3·maximum) / maximum.
-    return .{
-        .numerator = @as(u64, model.b_line_mission_count) * maximum +
-            @as(u64, model.campaign_mission_count - model.b_line_mission_count) *
-                (4 * @as(u64, value) - 3 * @as(u64, maximum)),
-        .denominator = maximum,
-    };
+/// Every capacity's rungs partition slots 1..10 exactly, so every stat
+/// costs the same total (Σc_i) from 0 to max regardless of capacity -
+/// the invariant the audit's demand curve leans on.
+fn rungSlotRange(maximum: u32, value: u32) RungSlotRange {
+    if (value == 0) return .{ .lo = 1, .hi = 1 };
+    if (value >= maximum) @panic("upgrade rung beyond the stat max");
+    var lo: u32 = 2;
+    var rung: u32 = 1;
+    while (rung < value) : (rung += 1) lo += tailRungSlotCount(maximum, rung);
+    const count = tailRungSlotCount(maximum, value);
+    return .{ .lo = lo, .hi = lo + count - 1 };
 }
 
-/// The per-rung cost of v → v+1 in parts: α_thousandths · K ·
-/// (W(m(v+1)) − W(m(v))) · growth^(v − s_stat), round-half-up to an
-/// integer (DESIGN → Gear Upgrading → The cost ladder). The wealth gap
-/// alone prices the mid segment LINEARLY in v (the quadratic W cancels
-/// against the linearly-spaced frontier); the growth factor compounds
-/// each successive rung exponentially (1250 thousandths = ×1.25),
-/// keyed on (v − s_stat) so the first rung above starter gear is
-/// unmultiplied. K is the number of entries in the salvage split; an item
-/// kind with no split prices at 0 (the degenerate empty-salvage case).
-/// The compounding uses SATURATING multiplies - the growth bound (≤2000)
-/// at the top of a 10-stat ladder (9 compounds) stays inside u128, and a
-/// degenerate hand-built model saturates to an unaffordable price rather
-/// than overflowing.
+/// The slot count of tail rung `rung` (1..M−1): the 9 slots after the
+/// first rung spread over M−1 rungs as evenly as possible, the odd
+/// slots on the last rungs.
+fn tailRungSlotCount(maximum: u32, rung: u32) u32 {
+    const tail_rungs = maximum - 1;
+    const base_count: u32 = 9 / tail_rungs;
+    const extra_count: u32 = 9 % tail_rungs;
+    return base_count + @intFromBool(rung > tail_rungs - extra_count);
+}
+
+/// The exact cost in parts of curve slots [lo, hi]: the stat's
+/// multiplier applied to Σ c_i over the range, with c_i = base ·
+/// g^(i−1) and g = growth thousandths / 1000. Computed as one exact
+/// rational over the common denominator 1000^(curve_slot_count),
+/// round-half-up - saturating multiplies throughout, so a degenerate
+/// hand-built model saturates to an unaffordable price rather than
+/// overflowing (bound-admissible growth keeps every term inside u128;
+/// the saturation path only fires on deliberately extreme configs).
+fn curveSlotRangeCostParts(
+    model: UpgradeModel,
+    stat: ItemStatField,
+    range: RungSlotRange,
+) u64 {
+    const max_exponent: u32 = curve_slot_count - 1;
+
+    // The common-denominator sum: slot i contributes
+    // g^(i−1) · 1000^(max_exponent − (i−1)) over 1000^max_exponent, so
+    // every slot's term is an exact u128 integer.
+    var scaled_sum: u128 = 0;
+    var slot: u32 = range.lo;
+    while (slot <= range.hi) : (slot += 1) {
+        const exponent: u32 = slot - 1;
+        var growth_power: u128 = 1;
+        var compoundings: u32 = 0;
+        while (compoundings < exponent) : (compoundings += 1) {
+            growth_power *|= model.curve_growth_thousandths;
+        }
+        var scale: u128 = 1;
+        var scalings: u32 = 0;
+        while (scalings < max_exponent - exponent) : (scalings += 1) {
+            scale *|= 1000;
+        }
+        scaled_sum +|= growth_power *| scale;
+    }
+
+    // The multiplier's thousandths add one more 1000 to the denominator.
+    const multiplier: u128 = model.stat_multiplier_thousandths[@backingInt(stat)];
+    const raw_numerator: u128 = @as(u128, model.curve_base_parts) *| multiplier *| scaled_sum;
+    var raw_denominator: u128 = 1;
+    var denominator_scalings: u32 = 0;
+    while (denominator_scalings <= max_exponent) : (denominator_scalings += 1) {
+        raw_denominator *|= 1000;
+    }
+
+    // Round-half-up. The u64 clamp is checked BEFORE the doubling: a
+    // saturated numerator is astronomically beyond any u64 price (the
+    // raw rational is at most u128-scaled, the denominator 1000^10), so
+    // it clamps straight to unaffordable rather than overflowing the
+    // 2*raw arithmetic.
+    if (raw_numerator >= std.math.maxInt(u128) / 2) {
+        return std.math.maxInt(u64);
+    }
+    const total: u128 = (2 * raw_numerator + raw_denominator) / (2 * raw_denominator);
+    return @intCast(total);
+}
+
+/// The per-rung cost of v → v+1 in parts: the curve slots the rung
+/// covers at the stat's capacity, times the stat's multiplier
+/// (DESIGN → Gear Upgrading → The cost curve). Prices key on the current
+/// value ALONE - starter gear and drops pre-pay the slots below where
+/// they sit (found gear is pre-bought rungs).
 pub fn rungCostTotalParts(
     model: UpgradeModel,
     stat: ItemStatField,
-    salvage: SalvageDefinition,
     current_value: u32,
 ) u64 {
-    const start = frontierMission(model, stat, current_value);
-    const end = frontierMission(model, stat, current_value + 1);
-
-    // ΔW = R·(m_end·(m_end+1) − m_start·(m_start+1)) / 2, over the common
-    // denominator (d_start·d_end)².
-    const n1: u128 = start.numerator;
-    const d1: u128 = start.denominator;
-    const n2: u128 = end.numerator;
-    const d2: u128 = end.denominator;
-    const gap_numerator: u128 = n2 * (n2 + d2) * d1 * d1 - n1 * (n1 + d1) * d2 * d2;
-    const gap_denominator: u128 = 2 * d1 * d1 * d2 * d2;
-
-    const alpha: u128 = model.alpha_thousandths[@backingInt(stat)];
-    const wallets: u128 = salvage.splits.len;
-
-    // The growth factor g^k as an exact rational (g_thousandths^k over
-    // 1000^k), compounded with saturating multiplies.
-    const exponent: u32 = current_value -| model.starter_stat_values[@backingInt(stat)];
-    var growth_numerator: u128 = 1;
-    var growth_denominator: u128 = 1;
-    var compoundings: u32 = 0;
-    while (compoundings < exponent) : (compoundings += 1) {
-        growth_numerator *|= model.rung_growth_thousandths;
-        growth_denominator *|= 1000;
-    }
-
-    const raw_numerator: u128 = alpha *| wallets *|
-        model.materials_per_mission_per_wallet *| growth_numerator *| gap_numerator;
-    const raw_denominator: u128 = 1000 *| gap_denominator *| growth_denominator;
-
-    // Round-half-up of raw_numerator / raw_denominator.
-    const total: u128 = (2 * raw_numerator + raw_denominator) / (2 * raw_denominator);
-    return std.math.cast(u64, total) orelse std.math.maxInt(u64);
+    const range = rungSlotRange(types.itemStatMax(stat), current_value);
+    return curveSlotRangeCostParts(model, stat, range);
 }
 
 /// The rung cost split across wallets in the salvage ratio: floor each
 /// material's exact share of the (integer) budget, then hand the
 /// difference to the largest fractional remainders, ties broken by
 /// `MaterialType` order (deterministic - DESIGN → Gear Upgrading → The
-/// cost ladder, the integer-rounding rule). Materials absent from the
+/// cost curve, the integer-rounding rule). Materials absent from the
 /// salvage split cost nothing.
 pub fn rungCostSplit(
     model: UpgradeModel,
@@ -139,7 +144,7 @@ pub fn rungCostSplit(
     current_value: u32,
 ) types.Materials {
     var cost: types.Materials = .{};
-    const budget = rungCostTotalParts(model, stat, salvage, current_value);
+    const budget = rungCostTotalParts(model, stat, current_value);
     if (budget == 0 or salvage.splits.len == 0) return cost;
 
     // Aggregate the split entries per material (a duplicated material
@@ -214,62 +219,16 @@ pub fn canAffordMaterials(
         materials.knowledge >= cost.knowledge;
 }
 
-/// s_stat: the standard starting value per stat, derived from the
-/// new-player template's EQUIPPED gear (DESIGN → Gear Upgrading) - the
-/// max over the pieces that carry the stat (the shipped starter pieces
-/// agree; max is the deterministic convention). The inventory is
-/// excluded: carried, not standard.
-pub fn starterStatValuesFromGear(
-    player_data: types.PlayerData,
-) [types.item_stat_count]u32 {
-    var values: [types.item_stat_count]u32 = @splat(0);
-    const equipped = [_]?types.Item{
-        if (player_data.main_hand_weapon) |weapon| types.Item{ .weapon = weapon } else null,
-        if (player_data.off_hand_weapon) |weapon| types.Item{ .weapon = weapon } else null,
-        if (player_data.amulet) |amulet| types.Item{ .amulet = amulet } else null,
-        if (player_data.coat) |coat| types.Item{ .coat = coat } else null,
-        if (player_data.gloves) |gloves| types.Item{ .gloves = gloves } else null,
-        if (player_data.pants) |pants| types.Item{ .pants = pants } else null,
-        if (player_data.boots) |boots| types.Item{ .boots = boots } else null,
-    };
-    for (equipped) |maybe_item| {
-        const item = maybe_item orelse continue;
-        for (types.itemStatSet(item)) |stat| {
-            // The stat comes from itemStatSet, so the item carries it.
-            const value = types.itemStatValue(item, stat).?;
-            if (value > values[@backingInt(stat)]) values[@backingInt(stat)] = value;
-        }
-    }
-    return values;
-}
-
 // ============================================================
 // Tests
 // ============================================================
 
+/// The shipped model: c_1 = 2, doubling (c = 2, 4, 8, ..., 1024, Σ =
+/// 2046), every stat unmultiplied.
 const test_model: UpgradeModel = .{
-    .materials_per_mission_per_wallet = 27,
-    .b_line_mission_count = 3,
-    .campaign_mission_count = 66,
-    .rung_growth_thousandths = 1250,
-    .alpha_thousandths = blk: {
-        var values: [types.item_stat_count]u32 = @splat(0);
-        values[@backingInt(ItemStatField.weapon_damage)] = 300;
-        values[@backingInt(ItemStatField.spell_damage)] = 600;
-        values[@backingInt(ItemStatField.health_bonus)] = 54;
-        values[@backingInt(ItemStatField.defense_bonus)] = 54;
-        values[@backingInt(ItemStatField.damage_bonus)] = 54;
-        values[@backingInt(ItemStatField.pickup_radius_bonus)] = 54;
-        values[@backingInt(ItemStatField.speed_bonus)] = 54;
-        break :blk values;
-    },
-    .starter_stat_values = blk: {
-        var values: [types.item_stat_count]u32 = @splat(0);
-        values[@backingInt(ItemStatField.weapon_damage)] = 3;
-        values[@backingInt(ItemStatField.spell_damage)] = 3;
-        values[@backingInt(ItemStatField.health_bonus)] = 1;
-        break :blk values;
-    },
+    .curve_base_parts = 2,
+    .curve_growth_thousandths = 2000,
+    .stat_multiplier_thousandths = @splat(1000),
 };
 
 const sword_salvage = SalvageDefinition{ .splits = &.{
@@ -277,172 +236,136 @@ const sword_salvage = SalvageDefinition{ .splits = &.{
     .{ .material = .metal, .parts = 3 },
 } };
 
-test "upgrade frontier: the three anchors are exact and the tail landings match the design" {
-    // Starter (sword, s = 3) at mission 0.
-    try std.testing.expectEqual(
-        FrontierMission{ .numerator = 0, .denominator = 1 },
-        frontierMission(test_model, .weapon_damage, 3),
-    );
-    // The mid segment: m(7) = 48/18 = 8/3 (the b-line value, still mid -
-    // its fraction 0.7 is below the 0.75 knee).
-    try std.testing.expectEqual(
-        FrontierMission{ .numerator = 48, .denominator = 18 },
-        frontierMission(test_model, .weapon_damage, 7),
-    );
-    // The tail: m(8) = 156/10 = 15.6 (the design's "≈ 16" landing),
-    // m(10) = 660/10 = 66 (campaign completion).
-    try std.testing.expectEqual(
-        FrontierMission{ .numerator = 156, .denominator = 10 },
-        frontierMission(test_model, .weapon_damage, 8),
-    );
-    try std.testing.expectEqual(
-        FrontierMission{ .numerator = 660, .denominator = 10 },
-        frontierMission(test_model, .weapon_damage, 10),
-    );
-    // Speed (max 2, s = 0): 1 is mid (m = 12/6 = 2), 2 is tail at 66.
-    try std.testing.expectEqual(
-        FrontierMission{ .numerator = 12, .denominator = 6 },
-        frontierMission(test_model, .speed_bonus, 1),
-    );
-    try std.testing.expectEqual(
-        FrontierMission{ .numerator = 132, .denominator = 2 },
-        frontierMission(test_model, .speed_bonus, 2),
-    );
+test "upgrade rung slicing: first rung is slot 1; the 9 tail slots spread evenly, odd slots last" {
+    // M=10: each rung is exactly one slot (the direct translation).
+    try std.testing.expectEqual(RungSlotRange{ .lo = 1, .hi = 1 }, rungSlotRange(10, 0));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 2, .hi = 2 }, rungSlotRange(10, 1));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 5, .hi = 5 }, rungSlotRange(10, 4));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 10, .hi = 10 }, rungSlotRange(10, 9));
+    // M=5: sizes 1,2,2,2,3 - the odd slot lands on the final rung.
+    try std.testing.expectEqual(RungSlotRange{ .lo = 1, .hi = 1 }, rungSlotRange(5, 0));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 2, .hi = 3 }, rungSlotRange(5, 1));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 4, .hi = 5 }, rungSlotRange(5, 2));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 6, .hi = 7 }, rungSlotRange(5, 3));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 8, .hi = 10 }, rungSlotRange(5, 4));
+    // M=2: the trivial first point, then everything else.
+    try std.testing.expectEqual(RungSlotRange{ .lo = 1, .hi = 1 }, rungSlotRange(2, 0));
+    try std.testing.expectEqual(RungSlotRange{ .lo = 2, .hi = 10 }, rungSlotRange(2, 1));
+
+    // The invariant: every capacity's rungs partition slots 1..10
+    // exactly - the totals property the pricing leans on.
+    for ([_]u32{ 10, 5, 2 }) |maximum| {
+        var covered: u32 = 0;
+        var value: u32 = 0;
+        while (value < maximum) : (value += 1) {
+            const range = rungSlotRange(maximum, value);
+            covered += range.hi - range.lo + 1;
+        }
+        try std.testing.expectEqual(curve_slot_count, covered);
+    }
 }
 
-test "upgrade prices: the sword worked example matches DESIGN (escalates with the income curve)" {
-    // The DESIGN worked-example table (growth ×1.25 per rung, keyed on
-    // v − s): 3→4 = 9 parts (2 wood + 7 metal, the unmultiplied first
-    // rung), then 4→5 = 20, 5→6 = 37, 6→7 = 60 - each rung compounds.
-    try std.testing.expectEqual(
-        @as(u64, 9),
-        rungCostTotalParts(test_model, .weapon_damage, sword_salvage, 3),
-    );
-    try std.testing.expectEqual(
-        types.Materials{ .wood = 2, .metal = 7 },
-        rungCostSplit(test_model, .weapon_damage, sword_salvage, 3),
-    );
-    try std.testing.expectEqual(
-        @as(u64, 20),
-        rungCostTotalParts(test_model, .weapon_damage, sword_salvage, 4),
-    );
-    try std.testing.expectEqual(
-        types.Materials{ .wood = 5, .metal = 15 },
-        rungCostSplit(test_model, .weapon_damage, sword_salvage, 4),
-    );
-    try std.testing.expectEqual(
-        @as(u64, 37),
-        rungCostTotalParts(test_model, .weapon_damage, sword_salvage, 5),
-    );
-    try std.testing.expectEqual(
-        @as(u64, 60),
-        rungCostTotalParts(test_model, .weapon_damage, sword_salvage, 6),
-    );
+test "upgrade prices: the doubling curve sliced per capacity (the three shipped shapes)" {
+    // A 10-max stat: direct translation - rung v→v+1 costs c_(v+1).
+    try std.testing.expectEqual(@as(u64, 2), rungCostTotalParts(test_model, .weapon_damage, 0));
+    try std.testing.expectEqual(@as(u64, 16), rungCostTotalParts(test_model, .weapon_damage, 3));
+    try std.testing.expectEqual(@as(u64, 128), rungCostTotalParts(test_model, .weapon_damage, 6));
+    try std.testing.expectEqual(@as(u64, 1024), rungCostTotalParts(test_model, .weapon_damage, 9));
 
-    // Strict escalation across the whole ladder (the W-quadratic property).
+    // A 5-max stat: 2, 12, 48, 192, 1792 (the pairs of adjacent slots,
+    // final rung the triple).
+    try std.testing.expectEqual(@as(u64, 2), rungCostTotalParts(test_model, .defense_bonus, 0));
+    try std.testing.expectEqual(@as(u64, 12), rungCostTotalParts(test_model, .defense_bonus, 1));
+    try std.testing.expectEqual(@as(u64, 48), rungCostTotalParts(test_model, .defense_bonus, 2));
+    try std.testing.expectEqual(@as(u64, 192), rungCostTotalParts(test_model, .defense_bonus, 3));
+    try std.testing.expectEqual(@as(u64, 1792), rungCostTotalParts(test_model, .defense_bonus, 4));
+
+    // Speed (max 2): 0→1 trivial (c_1 alone); 1→2 the rest of the
+    // curve - the single biggest purchase in the game, by design.
+    try std.testing.expectEqual(@as(u64, 2), rungCostTotalParts(test_model, .speed_bonus, 0));
+    try std.testing.expectEqual(@as(u64, 2044), rungCostTotalParts(test_model, .speed_bonus, 1));
+
+    // The totals invariant against a self-derived curve total: every
+    // stat, any capacity, costs Σc_i from 0 to max.
+    const curve_total = curveSlotRangeCostParts(test_model, .weapon_damage, .{ .lo = 1, .hi = curve_slot_count });
+    for ([_]ItemStatField{ .weapon_damage, .defense_bonus, .speed_bonus }) |stat| {
+        var total: u64 = 0;
+        var value: u32 = 0;
+        while (value < types.itemStatMax(stat)) : (value += 1) {
+            total +|= rungCostTotalParts(test_model, stat, value);
+        }
+        try std.testing.expectEqual(curve_total, total);
+    }
+
+    // Strict escalation across every ladder (growth above 1000).
     var previous: u64 = 0;
-    var value: u32 = 3;
-    while (value < 10) : (value += 1) {
-        const parts = rungCostTotalParts(test_model, .weapon_damage, sword_salvage, value);
+    var value: u32 = 0;
+    while (value < types.itemStatMax(.defense_bonus)) : (value += 1) {
+        const parts = rungCostTotalParts(test_model, .defense_bonus, value);
         try std.testing.expect(parts > previous);
         previous = parts;
     }
 }
 
-test "upgrade prices: the spell ladder concentrates on knowledge; speed ties break by material order" {
-    const amulet_salvage = SalvageDefinition{ .splits = &.{
-        .{ .material = .knowledge, .parts = 1 },
-    } };
-    // Spell 3→4 at α = 600, K = 1: the same 15-part gap, all knowledge.
-    try std.testing.expectEqual(
-        @as(u64, 9),
-        rungCostTotalParts(test_model, .spell_damage, amulet_salvage, 3),
-    );
-    try std.testing.expectEqual(
-        types.Materials{ .knowledge = 9 },
-        rungCostSplit(test_model, .spell_damage, amulet_salvage, 3),
-    );
+test "upgrade prices: the stat multiplier scales the curve; the split keeps its rounding rule" {
+    // A doubled multiplier doubles every rung.
+    var doubled_model = test_model;
+    doubled_model.stat_multiplier_thousandths[@backingInt(ItemStatField.spell_damage)] = 2000;
+    try std.testing.expectEqual(@as(u64, 32), rungCostTotalParts(doubled_model, .spell_damage, 3));
+    try std.testing.expectEqual(@as(u64, 16), rungCostTotalParts(test_model, .weapon_damage, 3));
 
-    // Speed 0→1 ≈ 9 parts (the cheapest rung family); the 1:1 split
-    // tie (both remainders 1) goes to leather - the earlier MaterialType.
+    // The split floors + remainder-awards: sword 1 wood : 3 metal at a
+    // 16-part rung is exact (4 + 12).
+    try std.testing.expectEqual(
+        types.Materials{ .wood = 4, .metal = 12 },
+        rungCostSplit(test_model, .weapon_damage, sword_salvage, 3),
+    );
+    // A remainder tie (both fractional remainders 2 at a 2-part rung on
+    // a 1:1 split) goes to the earlier MaterialType - leather.
     const boots_salvage = SalvageDefinition{ .splits = &.{
         .{ .material = .cloth, .parts = 1 },
         .{ .material = .leather, .parts = 1 },
     } };
     try std.testing.expectEqual(
-        @as(u64, 9),
-        rungCostTotalParts(test_model, .speed_bonus, boots_salvage, 0),
-    );
-    try std.testing.expectEqual(
-        types.Materials{ .leather = 5, .cloth = 4 },
+        types.Materials{ .leather = 1, .cloth = 1 },
         rungCostSplit(test_model, .speed_bonus, boots_salvage, 0),
     );
-    // Speed 1→2 spans the widest window in the game (m = 2 → 66): the
-    // biggest cloth+leather purchase (59,616 wealth gap at α = 54,
-    // compounded once by the growth factor).
+    // Speed 1→2 on the same 1:1 split splits evenly (2044 parts).
     try std.testing.expectEqual(
-        @as(u64, 8048),
-        rungCostTotalParts(test_model, .speed_bonus, boots_salvage, 1),
-    );
-    try std.testing.expectEqual(
-        types.Materials{ .leather = 4024, .cloth = 4024 },
+        types.Materials{ .leather = 1022, .cloth = 1022 },
         rungCostSplit(test_model, .speed_bonus, boots_salvage, 1),
     );
 }
 
-test "upgrade prices: an empty salvage split prices at zero; affordability is wallet-by-wallet" {
-    const empty_salvage = SalvageDefinition{ .splits = &.{} };
+test "upgrade prices: degenerate model prices at zero; extreme configs saturate, never overflow" {
+    // The all-zero default is the legal free model.
+    try std.testing.expectEqual(@as(u64, 0), rungCostTotalParts(.{}, .weapon_damage, 3));
     try std.testing.expectEqual(
-        @as(u64, 0),
-        rungCostTotalParts(test_model, .weapon_damage, empty_salvage, 3),
+        types.Materials{},
+        rungCostSplit(.{}, .weapon_damage, sword_salvage, 3),
     );
+
+    // An empty salvage split prices at zero (no wallets to pay).
+    const empty_salvage = SalvageDefinition{ .splits = &.{} };
     try std.testing.expectEqual(
         types.Materials{},
         rungCostSplit(test_model, .weapon_damage, empty_salvage, 3),
     );
 
-    const cost = rungCostSplit(test_model, .weapon_damage, sword_salvage, 6);
-    // The growth-compounded rung splits 15 wood + 45 metal.
-    try std.testing.expectEqual(types.Materials{ .wood = 15, .metal = 45 }, cost);
+    // The extreme corner of every bound saturates to an unaffordable
+    // price instead of overflowing.
+    const extreme_model: UpgradeModel = .{
+        .curve_base_parts = types.max_upgrade_curve_base_parts,
+        .curve_growth_thousandths = types.max_upgrade_curve_growth_thousandths,
+        .stat_multiplier_thousandths = @splat(types.max_upgrade_stat_multiplier_thousandths),
+    };
+    try std.testing.expectEqual(
+        std.math.maxInt(u64),
+        rungCostTotalParts(extreme_model, .weapon_damage, 9),
+    );
+
+    // Affordability is wallet-by-wallet.
+    const cost = rungCostSplit(test_model, .weapon_damage, sword_salvage, 3);
     try std.testing.expect(canAffordMaterials(cost, cost));
-    try std.testing.expect(!canAffordMaterials(.{ .wood = 15, .metal = 44 }, cost));
-}
-
-test "upgrade starter stats: derived from equipped gear, max convention, inventory excluded" {
-    // The shipped starter gear: weapons 3, amulet 3, health 1, minors 0.
-    var player_data: types.PlayerData = .{};
-    player_data.main_hand_weapon = .{
-        .name = "Starter Sword",
-        .weapon_type = .sword,
-        .weapon_damage = 3,
-    };
-    player_data.off_hand_weapon = .{
-        .name = "Starter Shield",
-        .weapon_type = .shield,
-        .weapon_damage = 3,
-    };
-    player_data.amulet = .{ .name = "Starter Amulet", .spell_damage = 3 };
-    player_data.coat = .{ .name = "Starter Coat", .defense_bonus = 0, .health_bonus = 1 };
-    player_data.gloves = .{ .name = "Starter Gloves", .damage_bonus = 0, .health_bonus = 1 };
-    player_data.pants = .{ .name = "Starter Pants", .pickup_radius_bonus = 0, .health_bonus = 1 };
-    player_data.boots = .{ .name = "Starter Boots", .speed_bonus = 0, .health_bonus = 1 };
-    var derived = starterStatValuesFromGear(player_data);
-    try std.testing.expectEqual(@as(u32, 3), derived[@backingInt(ItemStatField.weapon_damage)]);
-    try std.testing.expectEqual(@as(u32, 3), derived[@backingInt(ItemStatField.spell_damage)]);
-    try std.testing.expectEqual(@as(u32, 1), derived[@backingInt(ItemStatField.health_bonus)]);
-    try std.testing.expectEqual(@as(u32, 0), derived[@backingInt(ItemStatField.defense_bonus)]);
-    try std.testing.expectEqual(@as(u32, 0), derived[@backingInt(ItemStatField.damage_bonus)]);
-    try std.testing.expectEqual(@as(u32, 0), derived[@backingInt(ItemStatField.pickup_radius_bonus)]);
-    try std.testing.expectEqual(@as(u32, 0), derived[@backingInt(ItemStatField.speed_bonus)]);
-
-    // A stronger off hand raises the weapon starter (the max convention);
-    // inventory contents never count.
-    player_data.off_hand_weapon.?.weapon_damage = 5;
-    player_data.inventory.slots[0] = .{ .weapon = .{
-        .name = "Carried Axe",
-        .weapon_type = .axe,
-        .weapon_damage = 9,
-    } };
-    derived = starterStatValuesFromGear(player_data);
-    try std.testing.expectEqual(@as(u32, 5), derived[@backingInt(ItemStatField.weapon_damage)]);
+    try std.testing.expect(!canAffordMaterials(.{ .wood = 4, .metal = 11 }, cost));
 }

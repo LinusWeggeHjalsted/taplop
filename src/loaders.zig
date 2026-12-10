@@ -6542,11 +6542,9 @@ fn requiredBoundedU32(
 }
 
 /// Load the upgrade-economy model (data/upgrade_model.txt - DESIGN →
-/// Gear Upgrading): the income constants + the per-stat α weights
+/// Gear Upgrading): the cost-curve constants + the per-stat multipliers
 /// (thousandths). A pure value build - nothing is allocated, so error
-/// paths own nothing. `starter_stat_values` is NOT loaded here (it
-/// derives from the new-player template at session setup -
-/// session_setup.loadUpgradeModelFromDisk).
+/// paths own nothing.
 pub fn loadUpgradeModel(
     sections: []const Section,
     allocator: std.mem.Allocator,
@@ -6561,52 +6559,38 @@ pub fn loadUpgradeModel(
 
     var model: types.UpgradeModel = .{};
 
-    // IncomeModel: exactly one entry group (the three constants).
-    const income_section = findSection(sections, "IncomeModel") orelse return error.InvalidData;
-    if (income_section.entry_groups.len != 1) return error.InvalidData;
-    const income_pairs = income_section.entry_groups[0].pairs;
-    model.materials_per_mission_per_wallet = try requiredBoundedU32(
-        income_pairs,
-        "materials_per_mission_per_wallet",
+    // CostCurve: exactly one entry group (the two curve constants).
+    const curve_section = findSection(sections, "CostCurve") orelse return error.InvalidData;
+    if (curve_section.entry_groups.len != 1) return error.InvalidData;
+    const curve_pairs = curve_section.entry_groups[0].pairs;
+    model.curve_base_parts = try requiredBoundedU32(
+        curve_pairs,
+        "curve_base_parts",
         1,
-        types.max_upgrade_income_rate,
+        types.max_upgrade_curve_base_parts,
     );
-    model.b_line_mission_count = try requiredBoundedU32(
-        income_pairs,
-        "b_line_mission_count",
-        1,
-        types.max_upgrade_mission_count,
-    );
-    model.campaign_mission_count = try requiredBoundedU32(
-        income_pairs,
-        "campaign_mission_count",
-        1,
-        types.max_upgrade_mission_count,
-    );
-    // The frontier's tail segment must not run backwards.
-    if (model.campaign_mission_count < model.b_line_mission_count) return error.InvalidData;
-    model.rung_growth_thousandths = try requiredBoundedU32(
-        income_pairs,
-        "rung_growth_thousandths",
+    model.curve_growth_thousandths = try requiredBoundedU32(
+        curve_pairs,
+        "curve_growth_thousandths",
         1000,
-        types.max_upgrade_rung_growth_thousandths,
+        types.max_upgrade_curve_growth_thousandths,
     );
 
-    // Alpha: exactly one entry group, one pair per stat (key = the
-    // ItemStatField name - the parser's key list derives from the same
-    // enum, so an unknown key is caught by validateKeys on the way in;
-    // a MISSING stat is a balance hole (that stat prices at 0) and is
-    // rejected here).
-    const alpha_section = findSection(sections, "Alpha") orelse return error.InvalidData;
-    if (alpha_section.entry_groups.len != 1) return error.InvalidData;
-    const alpha_pairs = alpha_section.entry_groups[0].pairs;
+    // StatMultipliers: exactly one entry group, one pair per stat (key
+    // = the ItemStatField name - the parser's key list derives from the
+    // same enum, so an unknown key is caught by validateKeys on the way
+    // in; a MISSING stat is a balance hole (that stat prices at 0) and
+    // is rejected here).
+    const multiplier_section = findSection(sections, "StatMultipliers") orelse return error.InvalidData;
+    if (multiplier_section.entry_groups.len != 1) return error.InvalidData;
+    const multiplier_pairs = multiplier_section.entry_groups[0].pairs;
     const stat_names = @typeInfo(types.ItemStatField).@"enum".field_names;
     inline for (stat_names, 0..) |stat_name, stat_index| {
-        model.alpha_thousandths[stat_index] = try requiredBoundedU32(
-            alpha_pairs,
+        model.stat_multiplier_thousandths[stat_index] = try requiredBoundedU32(
+            multiplier_pairs,
             stat_name,
             0,
-            types.max_upgrade_alpha_thousandths,
+            types.max_upgrade_stat_multiplier_thousandths,
         );
     }
 
@@ -6617,53 +6601,47 @@ test "upgrade model: loads the shipped constants exactly" {
     const allocator = std.testing.allocator;
     const raw_text =
         \\Metadata
-        \\file_format_version 2
+        \\file_format_version 3
         \\
-        \\IncomeModel
-        \\materials_per_mission_per_wallet 27
-        \\b_line_mission_count 3
-        \\campaign_mission_count 66
-        \\rung_growth_thousandths 1250
+        \\CostCurve
+        \\curve_base_parts 2
+        \\curve_growth_thousandths 2000
         \\
-        \\Alpha
-        \\weapon_damage 300
-        \\spell_damage 600
-        \\health_bonus 54
-        \\defense_bonus 54
-        \\damage_bonus 54
-        \\pickup_radius_bonus 54
-        \\speed_bonus 54
+        \\StatMultipliers
+        \\weapon_damage 1000
+        \\spell_damage 1000
+        \\health_bonus 1000
+        \\defense_bonus 1000
+        \\damage_bonus 1000
+        \\pickup_radius_bonus 1000
+        \\speed_bonus 1000
     ;
     const sections = try parseConfigFile(raw_text, allocator, &parser.upgrade_model_sections);
     defer freeParsedSections(sections, allocator);
     const model = try loadUpgradeModel(sections, allocator);
-    try std.testing.expectEqual(@as(u32, 27), model.materials_per_mission_per_wallet);
-    try std.testing.expectEqual(@as(u32, 3), model.b_line_mission_count);
-    try std.testing.expectEqual(@as(u32, 66), model.campaign_mission_count);
-    try std.testing.expectEqual(@as(u32, 1250), model.rung_growth_thousandths);
-    try std.testing.expectEqual(@as(u32, 300), model.alpha_thousandths[@backingInt(types.ItemStatField.weapon_damage)]);
-    try std.testing.expectEqual(@as(u32, 54), model.alpha_thousandths[@backingInt(types.ItemStatField.speed_bonus)]);
+    try std.testing.expectEqual(@as(u32, 2), model.curve_base_parts);
+    try std.testing.expectEqual(@as(u32, 2000), model.curve_growth_thousandths);
+    try std.testing.expectEqual(@as(u32, 1000), model.stat_multiplier_thousandths[@backingInt(types.ItemStatField.weapon_damage)]);
+    try std.testing.expectEqual(@as(u32, 1000), model.stat_multiplier_thousandths[@backingInt(types.ItemStatField.speed_bonus)]);
 }
 
-test "upgrade model: rejects a missing stat weight, an out-of-range constant, and a backwards frontier" {
+test "upgrade model: rejects a missing stat multiplier, an out-of-range constant, and a decaying curve" {
     const allocator = std.testing.allocator;
     const raw_missing_stat =
         \\Metadata
-        \\file_format_version 2
+        \\file_format_version 3
         \\
-        \\IncomeModel
-        \\materials_per_mission_per_wallet 27
-        \\b_line_mission_count 3
-        \\campaign_mission_count 66
-        \\rung_growth_thousandths 1250
+        \\CostCurve
+        \\curve_base_parts 2
+        \\curve_growth_thousandths 2000
         \\
-        \\Alpha
-        \\weapon_damage 300
-        \\spell_damage 600
-        \\health_bonus 54
-        \\defense_bonus 54
-        \\damage_bonus 54
-        \\pickup_radius_bonus 54
+        \\StatMultipliers
+        \\weapon_damage 1000
+        \\spell_damage 1000
+        \\health_bonus 1000
+        \\defense_bonus 1000
+        \\damage_bonus 1000
+        \\pickup_radius_bonus 1000
     ;
     {
         const sections = try parseConfigFile(raw_missing_stat, allocator, &parser.upgrade_model_sections);
@@ -6672,71 +6650,43 @@ test "upgrade model: rejects a missing stat weight, an out-of-range constant, an
     }
     const raw_out_of_range =
         \\Metadata
-        \\file_format_version 2
+        \\file_format_version 3
         \\
-        \\IncomeModel
-        \\materials_per_mission_per_wallet 999999
-        \\b_line_mission_count 3
-        \\campaign_mission_count 66
-        \\rung_growth_thousandths 1250
+        \\CostCurve
+        \\curve_base_parts 999999
+        \\curve_growth_thousandths 2000
         \\
-        \\Alpha
-        \\weapon_damage 300
-        \\spell_damage 600
-        \\health_bonus 54
-        \\defense_bonus 54
-        \\damage_bonus 54
-        \\pickup_radius_bonus 54
-        \\speed_bonus 54
+        \\StatMultipliers
+        \\weapon_damage 1000
+        \\spell_damage 1000
+        \\health_bonus 1000
+        \\defense_bonus 1000
+        \\damage_bonus 1000
+        \\pickup_radius_bonus 1000
+        \\speed_bonus 1000
     ;
     {
         const sections = try parseConfigFile(raw_out_of_range, allocator, &parser.upgrade_model_sections);
         defer freeParsedSections(sections, allocator);
         try std.testing.expectError(error.InvalidData, loadUpgradeModel(sections, allocator));
     }
-    const raw_backwards_frontier =
-        \\Metadata
-        \\file_format_version 2
-        \\
-        \\IncomeModel
-        \\materials_per_mission_per_wallet 27
-        \\b_line_mission_count 66
-        \\campaign_mission_count 3
-        \\rung_growth_thousandths 1250
-        \\
-        \\Alpha
-        \\weapon_damage 300
-        \\spell_damage 600
-        \\health_bonus 54
-        \\defense_bonus 54
-        \\damage_bonus 54
-        \\pickup_radius_bonus 54
-        \\speed_bonus 54
-    ;
-    {
-        const sections = try parseConfigFile(raw_backwards_frontier, allocator, &parser.upgrade_model_sections);
-        defer freeParsedSections(sections, allocator);
-        try std.testing.expectError(error.InvalidData, loadUpgradeModel(sections, allocator));
-    }
-    // A growth factor below 1 would cheapen successive rungs - rejected.
+    // A growth factor below 1 would cheapen late power - rejected.
     const raw_sub_one_growth =
         \\Metadata
-        \\file_format_version 2
+        \\file_format_version 3
         \\
-        \\IncomeModel
-        \\materials_per_mission_per_wallet 27
-        \\b_line_mission_count 3
-        \\campaign_mission_count 66
-        \\rung_growth_thousandths 999
+        \\CostCurve
+        \\curve_base_parts 2
+        \\curve_growth_thousandths 999
         \\
-        \\Alpha
-        \\weapon_damage 300
-        \\spell_damage 600
-        \\health_bonus 54
-        \\defense_bonus 54
-        \\damage_bonus 54
-        \\pickup_radius_bonus 54
-        \\speed_bonus 54
+        \\StatMultipliers
+        \\weapon_damage 1000
+        \\spell_damage 1000
+        \\health_bonus 1000
+        \\defense_bonus 1000
+        \\damage_bonus 1000
+        \\pickup_radius_bonus 1000
+        \\speed_bonus 1000
     ;
     {
         const sections = try parseConfigFile(raw_sub_one_growth, allocator, &parser.upgrade_model_sections);

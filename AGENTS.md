@@ -940,9 +940,9 @@ code via `@import("build_info").dev_mode` (comptime-constant per build,
 - `src/writers.zig` - save/settings writers (typed objects → config text):
   `writePlayerSave`/`writeSettings`/`writePlayerSaveToFile`. The inverse of
   `loaders.zig`.
-- `src/upgrade.zig` - the wealth-gap upgrade price model (the tier frontier,
-  the per-rung cost over the wealth curve, the salvage-ratio split, the
-  starter-stat derivation): pure integer/rational math over the
+- `src/upgrade.zig` - the cost-curve upgrade price model (the shared
+  10-slot curve, the per-capacity rung slicing, the per-stat multiplier,
+  the salvage-ratio split): pure integer/rational math over the
   history-resident `types.UpgradeModel`. See DESIGN → Gear Upgrading.
 - `src/console.zig` - the console input channel (native stdin + the web
   JS seam - see DESIGN → Input → Console input): the command parser, the
@@ -1125,9 +1125,10 @@ stay here in AGENTS; this map is the seam between the two.
   Key: `src/handlers/level.zig` (end_level completion flow),
   `src/handlers/player.zig` (clone harvest math).
 - **Gear upgrading** - DESIGN → Gear Upgrading: the upgrade economy
-  (clone-derived income model, the two anchors, the ONE wealth-gap cost
-  formula over the tier frontier, the α solve, drops-as-pre-bought-rungs),
-  the hub vendor panel. Builds on DESIGN → Clones; implementation
+  (clone-derived income model as the audit reference, the two anchors as
+  tuning targets, the shared doubling cost curve sliced per stat
+  capacity, the per-stat multiplier dial, drops-as-pre-bought-rungs), the
+  hub vendor panel. Builds on DESIGN → Clones; implementation
   underway (TODO → Gear Upgrading). Key: `src/upgrade.zig`.
 - **Post-game rewards & cosmetics** - DESIGN → Post-game Rewards &
   Cosmetics: the post-campaign material sink - central-hub decoration

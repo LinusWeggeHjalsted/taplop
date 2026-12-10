@@ -91,7 +91,7 @@ pub const tips_file_format_version: u32 = 1;
 /// The upgrade-economy model file (data/upgrade_model.txt). v1: the
 /// initial format - Metadata + IncomeModel + Alpha. v2: IncomeModel gains
 /// `rung_growth_thousandths` (the per-rung price growth factor).
-pub const upgrade_model_file_format_version: u32 = 2;
+pub const upgrade_model_file_format_version: u32 = 3;
 
 const Color = types.Color;
 
@@ -573,7 +573,7 @@ pub const tips_sections = [_][]const u8{ "Metadata", "Tips" };
 /// The upgrade-economy model file (data/upgrade_model.txt): Metadata +
 /// the income constants + the per-stat α weights (thousandths). See
 /// loaders.loadUpgradeModel + DESIGN → Gear Upgrading.
-pub const upgrade_model_sections = [_][]const u8{ "Metadata", "IncomeModel", "Alpha" };
+pub const upgrade_model_sections = [_][]const u8{ "Metadata", "CostCurve", "StatMultipliers" };
 
 // ============================================================
 // Key validation (approach A - see DESIGN → Error Handling)
@@ -861,14 +861,12 @@ pub const tips_key_map = std.StaticStringMap([]const []const u8).initComptime(.{
 // value = the α weight in thousandths) - the key list is DERIVED from the
 // enum so a new stat's key appears automatically.
 
-const upgrade_income_keys = [_][]const u8{
-    "materials_per_mission_per_wallet",
-    "b_line_mission_count",
-    "campaign_mission_count",
-    "rung_growth_thousandths",
+const upgrade_curve_keys = [_][]const u8{
+    "curve_base_parts",
+    "curve_growth_thousandths",
 };
 
-const upgrade_alpha_keys: [types.item_stat_count][]const u8 = blk: {
+const upgrade_stat_multiplier_keys: [types.item_stat_count][]const u8 = blk: {
     const stat_names = @typeInfo(types.ItemStatField).@"enum".field_names;
     var keys: [types.item_stat_count][]const u8 = undefined;
     for (stat_names, 0..) |stat_name, index| keys[index] = stat_name;
@@ -877,8 +875,8 @@ const upgrade_alpha_keys: [types.item_stat_count][]const u8 = blk: {
 
 pub const upgrade_model_key_map = std.StaticStringMap([]const []const u8).initComptime(.{
     .{ "Metadata", &shared_metadata_keys },
-    .{ "IncomeModel", &upgrade_income_keys },
-    .{ "Alpha", &upgrade_alpha_keys },
+    .{ "CostCurve", &upgrade_curve_keys },
+    .{ "StatMultipliers", &upgrade_stat_multiplier_keys },
 });
 
 // --- Player save file key whitelists ---
