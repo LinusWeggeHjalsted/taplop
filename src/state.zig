@@ -720,19 +720,45 @@ pub const SessionState = struct {
         });
     }
 
-    /// Drain and return the pending sounds slice. The caller owns playing
-    /// them; the queue length is reset to 0 (capacity retained) WITHOUT
-    /// memset - Zig's `clearRetainingCapacity` does `@memset(items,
-    /// undefined)` which would clobber the slice the caller just received
-    /// before they play it. We reset the length directly instead, leaving
-    /// the backing bytes intact (they'll be overwritten on the next
-    /// `append`). See DESIGN → Audio.
+    /// Drain and return the pending sounds slice, with same-frame
+    /// duplicate cues COALESCED: an exact (base + layer) match earlier in
+    /// the batch plays once (first occurrence wins, order preserved).
+    /// The frame's drained batch is one perceptual moment - the shipped
+    /// case is the salvage region, which queues one item cue per
+    /// occupied slot and drains inline in a single frame - and the
+    /// backend's voice pool deliberately overlaps only ACROSS frames
+    /// (its cadence floor is the 40ms key-repeat interval; same-frame
+    /// duplicates used to sit beneath the old single-buffer restart
+    /// semantics for free). Not a cooldown: the coalescing is per-batch,
+    /// no time state - a re-queue on any later frame always plays.
+    /// The caller owns playing them; the queue length is reset to 0
+    /// (capacity retained) WITHOUT memset - Zig's
+    /// `clearRetainingCapacity` does `@memset(items, undefined)` which
+    /// would clobber the slice the caller just received before they play
+    /// it. We reset the length directly instead, leaving the backing
+    /// bytes intact (they'll be overwritten on the next `append`). See
+    /// DESIGN → Audio.
     pub fn drainPendingSounds(
         self: *SessionState,
     ) []const types.SoundCue {
-        const sounds = self.pending_sounds.items;
+        const items = self.pending_sounds.items;
+        // In-place compaction: `kept` never exceeds the read index, so
+        // writing `items[kept]` never clobbers an unread cue.
+        var kept: usize = 0;
+        for (items) |cue| {
+            var duplicate = false;
+            for (items[0..kept]) |kept_cue| {
+                if (std.meta.eql(kept_cue, cue)) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) continue;
+            items[kept] = cue;
+            kept += 1;
+        }
         self.pending_sounds.items.len = 0;
-        return sounds;
+        return items[0..kept];
     }
 
     /// Append a pending one-shot anim. Callers gate on `!history.replaying`
@@ -4255,6 +4281,49 @@ test "SessionState pending error: set, read, clear" {
 
     session.clearPendingError();
     try std.testing.expectEqual(@as(?[]const u8, null), session.pendingError());
+}
+
+test "SessionState pending sounds: same-frame duplicate cues coalesce at the drain" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+
+    var session: SessionState = .{};
+    // An empty batch drains empty.
+    try std.testing.expectEqual(@as(usize, 0), session.drainPendingSounds().len);
+
+    // The salvage-region shape: N identical item cues in one batch.
+    const salvage_cue: types.SoundCue = .{ .base = .item_base, .layer = .{ .item = .salvage } };
+    session.queueCue(arena.allocator(), salvage_cue);
+    session.queueCue(arena.allocator(), salvage_cue);
+    session.queueCue(arena.allocator(), salvage_cue);
+    // A distinct cue survives (a different layer on the same base is its
+    // own cue), and a layer-only cue coalesces against itself alone.
+    session.queueCue(arena.allocator(), .{ .base = .item_base, .layer = .{ .item = .upgrade } });
+    session.queueCue(arena.allocator(), .{ .layer = .{ .action = .undo } });
+    session.queueCue(arena.allocator(), .{ .layer = .{ .action = .undo } });
+
+    const drained = session.drainPendingSounds();
+    try std.testing.expectEqual(@as(usize, 3), drained.len);
+    // Order preserved, first occurrence wins.
+    try std.testing.expect(std.meta.eql(salvage_cue, drained[0]));
+    try std.testing.expect(std.meta.eql(
+        types.SoundCue{ .base = .item_base, .layer = .{ .item = .upgrade } },
+        drained[1],
+    ));
+    try std.testing.expect(std.meta.eql(
+        types.SoundCue{ .layer = .{ .action = .undo } },
+        drained[2],
+    ));
+
+    // The queue drained: a second drain is empty until re-queued.
+    try std.testing.expectEqual(@as(usize, 0), session.drainPendingSounds().len);
+    // A re-queue on a LATER frame always plays - the coalescing is
+    // per-batch bookkeeping, not a cooldown (no time state anywhere).
+    session.queueCue(arena.allocator(), salvage_cue);
+    const second = session.drainPendingSounds();
+    try std.testing.expectEqual(@as(usize, 1), second.len);
+    try std.testing.expect(std.meta.eql(salvage_cue, second[0]));
 }
 
 test "SessionState pending error: overwrite replaces the message" {

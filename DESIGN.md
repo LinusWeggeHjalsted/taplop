@@ -828,7 +828,16 @@ scrubbing is silent. The architecture mirrors `PendingWrite`:
   backed, cleared each frame). Event handlers + input handlers call
   `session.queueSound(allocator, .id)` / `queueCue` / `queueActionSound`;
   `frame()` drains via `session.drainPendingSounds()` after the update drain
-  and plays them through the backend. The `!replaying` gate is at the PUSH
+  and plays them through the backend. The drain COALESCES same-frame
+  duplicates: an exact (base + layer) match earlier in the batch plays
+  once (first occurrence wins) - the frame's batch is one perceptual
+  moment, and the voice pool overlaps only ACROSS frames (its cadence
+  floor is the 40ms key-repeat interval; same-frame duplicates used to
+  sit beneath the old single-buffer restart semantics for free). The
+  shipped case: a salvage region queues one item cue per occupied slot
+  and drains inline in a single frame - N cues, one sound. Per-batch
+  bookkeeping, not a cooldown - no time state, and a re-queue on any
+  later frame always plays. The `!replaying` gate is at the PUSH
   site, so replay pushes nothing.
 - **Layered cues (`SoundCue`, types.zig).** Every trigger is a CUE: a
   category BASE layer plus an optional specific LAYER, played
