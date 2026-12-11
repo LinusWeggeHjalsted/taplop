@@ -286,17 +286,51 @@ fn renderMarkdown(
     }
 }
 
+/// The JSON rendering of one asset. The mirror's consumer (the sound
+/// designer's Max/MSP tooling) wants plain strings everywhere - no JSON
+/// nulls (his patch chokes on them, so optionals render as "blank") and
+/// every asset carries a `working_path` slot he fills in himself while
+/// working.
+const JsonAsset = struct {
+    path: []const u8,
+    stem: []const u8,
+    category: SoundCategory,
+    base: []const u8,
+    description: []const u8,
+    status: AssetPlayStatus,
+    shipped_ext: []const u8,
+    shadowed_ext: []const u8,
+    working_path: []const u8 = "blank",
+};
+
 /// Render the machine-readable mirror (std.json, indent_2): the same
 /// collected walk with statuses as clean enums and paths relative to the
 /// repo root. Repo-relative BY DESIGN - the musician's persistent-dir
 /// path differs per machine/OS, and human prose lives in the markdown.
+/// Optional fields render as the string "blank" (not JSON null) and each
+/// asset carries a `working_path` placeholder the designer fills in -
+/// see `JsonAsset`.
 fn renderJson(allocator: std.mem.Allocator, assets: []const SoundAsset) ![]u8 {
+    var json_assets: std.ArrayList(JsonAsset) = .empty;
+    defer json_assets.deinit(allocator);
+    for (assets) |asset| {
+        try json_assets.append(allocator, .{
+            .path = asset.path,
+            .stem = asset.stem,
+            .category = asset.category,
+            .base = asset.base orelse "blank",
+            .description = asset.description,
+            .status = asset.status,
+            .shipped_ext = asset.shipped_ext orelse "blank",
+            .shadowed_ext = asset.shadowed_ext orelse "blank",
+        });
+    }
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
     const document = .{
         .accepted_formats = audio_extensions,
         .max_music_layers = types.max_music_layers,
-        .assets = assets,
+        .assets = json_assets.items,
     };
     try std.json.Stringify.value(document, .{ .whitespace = .indent_2 }, &out.writer);
     try out.writer.writeByte('\n');

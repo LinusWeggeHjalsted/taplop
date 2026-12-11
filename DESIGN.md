@@ -908,7 +908,9 @@ scrubbing is silent. The architecture mirrors `PendingWrite`:
   collected walk: `sound_report.md` (the human-facing inventory) and
   `sound_report.json` (a machine-readable mirror - statuses as enums,
   categories, layer bases, repo-relative paths - for the sound
-  designer's Max/MSP tooling). Every wired path walked off the enums
+  designer's Max/MSP tooling; plain strings everywhere: no JSON nulls
+  (optionals render `"blank"`), and every asset carries a `working_path`
+  slot the designer fills in himself while working). Every wired path walked off the enums
   (new skills/actions appear automatically), each with its trigger
   description + a status resolved against BOTH the shipped `assets/`
   tree and the persistent dir (`shipped (.ogg)` / `shadowed (.wav)` /
