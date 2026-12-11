@@ -212,6 +212,14 @@ pub const Action = enum {
     /// Missions & Online Services → Browser); this action exists for the
     /// close button's click dispatch, not the keybind vocabulary.
     toggle_custom_missions,
+    /// A custom-missions panel row was clicked (start that mission as a
+    /// dream). The row index rides the click payload
+    /// (`ButtonPayload.custom_mission_row`); pushes
+    /// `player_start_custom_mission` (the open_editor_mission_row
+    /// pattern - the scan was the idle-input acquisition, the recorded
+    /// event carries the resolved path, replay re-reads the files
+    /// silently).
+    start_custom_mission,
     /// A vendor-panel item-list row was clicked (make it the selected
     /// item). The row's `UpgradeItemRef` rides the click payload
     /// (`ButtonPayload.vendor_item`); a pure UiState selection write.
@@ -1470,10 +1478,12 @@ fn actionBindingContextsSwitch(action: Action) BindingContextSet {
         // The vendor panel's clicks - button-only BY DESIGN (empty set:
         // no binding context, so the settings keybinds UI never offers
         // them). The panel is NPC-click-only (DESIGN → Gear Upgrading →
-        // The surface). The custom-missions panel's close button rides the
-        // same empty set (the toggle_gear_upgrading precedent).
+        // The surface). The custom-missions panel's clicks ride the same
+        // empty set (the toggle_gear_upgrading precedent): NPC-click-open,
+        // button-only close + rows, no keybinds.
         .toggle_gear_upgrading,
         .toggle_custom_missions,
+        .start_custom_mission,
         .select_vendor_item,
         .purchase_upgrade,
         => .{},
@@ -1653,6 +1663,9 @@ pub const ButtonPayload = union(enum) {
     campaign_browser_tab: CampaignBrowserTab,
     /// A mission-browser row (index into the current tab's list).
     editor_mission_row: u32,
+    /// A custom-missions panel row (index into the session's local
+    /// missions list).
+    custom_mission_row: u32,
     /// A campaign-browser row (index into the current tab's list).
     campaign_row: u32,
     /// A world-map HUB icon (index into the viewed campaign's hub list -
@@ -1759,6 +1772,7 @@ pub fn actionButtonPayload(action: Action) ?ButtonPayloadTag {
         .delete_save => .save_row,
         .select_editor_mission_tab => .editor_mission_tab,
         .open_editor_mission_row => .editor_mission_row,
+        .start_custom_mission => .custom_mission_row,
         .select_editor_campaign_tab => .campaign_browser_tab,
         .open_editor_campaign_row => .campaign_row,
         .select_campaign_browser_tab => .campaign_browser_tab,

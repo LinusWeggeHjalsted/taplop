@@ -1968,6 +1968,16 @@ pub const PlayerInputEvent = union(enum) {
         campaign_uuid: ?[]const u8 = null,
         campaign_dir: ?[]const u8 = null,
     },
+    // Dream-guide mission entry (a row click in the custom-missions
+    // panel): the mission-browser-row precedent - the path is
+    // click-time resolved from the session scan (the idle-input
+    // acquisition), so replay re-reads the mission files silently. A
+    // dream is no campaign edge: end_hub_id stays NULL and the mission
+    // returns to the hub the player launched from (the entering-hub
+    // fallback - DESIGN → Custom Missions & Online Services → Dreams).
+    player_start_custom_mission: struct {
+        mission_path: []const u8,
+    },
     // Options-menu "exit to menu" button. Handler branches on screen:
     // level → end_level{.exit_to_menu}; hub → end_hub + open_main_menu.
     player_exit_to_menu: void,

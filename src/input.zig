@@ -631,6 +631,7 @@ pub fn applyAction(player_input: *PlayerInput, action: types.Action) void {
         .delete_campaign,
         .select_editor_campaign_tab,
         .open_editor_campaign_row,
+        .start_custom_mission,
         => player_input.anytime.options_action = action,
         .close_editor_picker => player_input.anytime.options_action = action,
         .toggle_editor_browser => player_input.anytime.toggle_editor_browser = true,

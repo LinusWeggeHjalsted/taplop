@@ -734,14 +734,11 @@ looking:
   fully populate the source ("loading mission...") before emitting
   start_mission.
 
-- **Dreams browser remainder (the middle panel itself is BUILT - DESIGN
-  → Custom Missions & Online Services → Browser):** the row-click START
-  flow (a `start_custom_mission` action + row-index payload feeding a
-  `player_start_custom_mission` orchestrator: `start_mission` with
-  `end_hub_id = null` + `end_hub` from the hub screen, the
-  open_editor_mission_row click pattern), the full-screen overlay
-  surface (world-map entry at any time + the main-menu save-pick), and
-  the online/import tabs (both surfaces together, synchronized).
+- **Dreams browser remainder (the middle panel + its start flow are
+  BUILT - DESIGN → Custom Missions & Online Services → Browser):** the
+  full-screen overlay surface (world-map entry at any time + the
+  main-menu save-pick) and the online/import tabs (both surfaces
+  together, synchronized).
 - **Content hash v2 - artifact scope (design settled - DESIGN → Custom
   Missions & Online Services → Content identity):** slices 1 + 2 DONE
   (DONE.md, "content hash v2 - the artifact-scope extension"). Remaining:

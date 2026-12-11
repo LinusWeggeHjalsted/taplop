@@ -460,6 +460,7 @@ working rules).
 - [Campaign identity: the bridge drop + the mirror-edit write policy](#campaign-identity-the-bridge-drop--the-mirror-edit-write-policy)
 - [Campaign identity: official-origin saves COPY, keeping the identity (the D-keep settle)](#campaign-identity-official-origin-saves-copy-keeping-the-identity-the-d-keep-settle)
 - [Custom missions: the dream-guide's middle panel (slice 1 - the surface)](#custom-missions-the-dream-guides-middle-panel-slice-1---the-surface)
+- [Custom missions: the dream-guide middle panel (slice 2 - the start flow)](#custom-missions-the-dream-guide-middle-panel-slice-2---the-start-flow)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26026,3 +26027,40 @@ scroll clamp + empty state + the wheel region. The row-click START flow
 (`start_custom_mission` -> `player_start_custom_mission`:
 `start_mission` with `end_hub_id = null` + `end_hub`) is the next
 slice, tracked in TODO -> Content Loading.
+
+## Custom missions: the dream-guide middle panel (slice 2 - the start flow)
+
+A panel row now starts its mission as a dream, completing the diegetic
+entry: dream-guide click -> panel -> row click -> the mission runs with
+the DREAM semantics (rewards persist, the return is the launching hub).
+The slice-1 record above covers the surface; this one is the flow.
+
+- **The click chain (the open_editor_mission_row pattern, all four
+  sites):** the row button carries `start_custom_mission` + a
+  `custom_mission_row` index payload (button-only like every panel
+  click - the vendor's empty binding context); the input arm gates on
+  the open panel, resolves the row against the session list, and dupes
+  the path into the current arena (session-list strings are
+  backing-owned, a later scan frees them - the recorded event must not
+  borrow across frames); the orchestrator `player_start_custom_mission`
+  pushes `start_mission{end_hub_id = null}` + `end_hub` from the hub
+  screen; the validator arm pins panel-open + hub (no file existence
+  check - the open_editor convention, replay re-reads the files and a
+  broken mission is the recoverable reconstruction-read popup).
+- **Why an orchestrator at all** (vs the input arm pushing meta events
+  directly): the recorded event must be the whitelisted player action
+  (the replay funnel + record-time legality trap), and the
+  start_mission+end_hub batch must enter the stack via pushPlayerAction
+  - the same shape every browser row rides (open_editor,
+  player_start_mission_from_map).
+
+Tests: 1165 (was 1164) - the drain test walks the whole chain (NPC
+click -> panel + scan -> row click -> level screen, end_hub null, hub
+left, panel closed by the transition, current_hub untouched; the
+record-time trap covers the validator arm), and the panel structure
+tests now pin the row buttons (action + index payload per row).
+Console-drive verification (native, scratch dir): the two seeded
+missions render as rows (newest first), the row click launches the
+persistent-dir mission with end_hub null, and Exit Mission returns to
+the launching hub - the full round trip. The remainder (full-screen
+overlay surface, online/import tabs) stays in TODO → Content Loading.

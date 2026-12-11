@@ -611,20 +611,24 @@ pub fn customMissionsPanelScrollRegion(ui_elements: []const ui_element.UiElement
 
 /// The custom-missions panel's row-window config (the shared browser row
 /// recipe - name + recency timestamp, newest first - via the same
-/// machinery behind the full-screen browsers). No delete x: the panel is
-/// a PLAYER, not a manager - deleting a mission stays in the editor
-/// browser.
+/// machinery behind the full-screen browsers). Row clicks start the
+/// mission (the `start_custom_mission` action + row-index payload). No
+/// delete x: the panel is a PLAYER, not a manager - deleting a mission
+/// stays in the editor browser.
 const custom_missions_row_window_config = browsers.RowWindowConfig{
     .Entry = @import("../file_source.zig").FileSource.MissionEntry,
+    .row_action = .start_custom_mission,
+    .row_payload_tag = .custom_mission_row,
     .empty_text = "No custom missions yet",
 };
 
 /// The dream-guide's custom-mission list (DESIGN → Custom Missions &
 /// Online Services → Browser): the shared middle-panel shell (solid
 /// background + `emitPanelHeader` - the header title + close button)
-/// over the shared scrollable row window. Rows are INERT until the
-/// start-flow lands (no dead buttons: a row button arrives with its
-/// consumption arm in the same commit).
+/// over the shared scrollable row window. A row click starts that
+/// mission as a dream (the `start_custom_mission` action - the
+/// consumption arm lives in input_handlers, the mission-browser-row
+/// pattern).
 pub fn buildCustomMissionsPanel(
     elements: *UiElementList,
     allocator: std.mem.Allocator,
@@ -2987,7 +2991,7 @@ test "vendorPanelScrollRegion: the close button + background pin the panel's bou
 
 // ───────────────────────── buildCustomMissionsPanel ─────────────────────────
 
-test "buildCustomMissionsPanel: header + close button + derived rows, inert until the start flow lands" {
+test "buildCustomMissionsPanel: header + close button + derived rows, each row a start button" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
@@ -3043,15 +3047,32 @@ test "buildCustomMissionsPanel: header + close button + derived rows, inert unti
     try std.testing.expect(saw_alpha and saw_beta);
     try std.testing.expectEqual(@as(usize, 2), timestamps);
 
-    // Rows are INERT (no row buttons - the start flow lands with its
-    // consumption arm; no dead buttons). The close button is the panel's
-    // only button.
-    var buttons: usize = 0;
+    // Every row is a start button (action + row-index payload); plus the
+    // close button, exactly three buttons.
+    var start_buttons: usize = 0;
+    var close_buttons_counted: usize = 0;
     for (elements.items) |element| switch (element) {
-        .button => buttons += 1,
+        .button => |button| {
+            if (button.action == .start_custom_mission) {
+                start_buttons += 1;
+                try std.testing.expect(button.payload != null);
+            } else if (button.action == .toggle_custom_missions) {
+                close_buttons_counted += 1;
+            }
+        },
         else => {},
     };
-    try std.testing.expectEqual(@as(usize, 1), buttons);
+    try std.testing.expectEqual(@as(usize, 2), start_buttons);
+    try std.testing.expectEqual(@as(usize, 1), close_buttons_counted);
+    // The row payloads index the list in scan order.
+    var first_row: ?u32 = null;
+    for (elements.items) |element| switch (element) {
+        .button => |button| if (button.action == .start_custom_mission and first_row == null) {
+            first_row = button.payload.?.custom_mission_row;
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(@as(u32, 0), first_row.?);
 
     // The scroll clamps authoritatively (the row window owns the count).
     scroll = 5;

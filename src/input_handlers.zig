@@ -3966,6 +3966,28 @@ pub fn handleAnytimeInput(
                     .mission_path = mission_path,
                 } });
             },
+            // A custom-missions panel row: start that mission as a dream
+            // (the open_editor_mission_row shape). The scan that produced
+            // the row was the idle-input acquisition (the panel-open
+            // rescan), so replay re-reads the mission files silently -
+            // the recorded event is the ordinary
+            // `player_start_custom_mission` carrying the resolved path.
+            // A load failure surfaces the recoverable reconstruction-read
+            // popup and the hub stays put.
+            .start_custom_mission => {
+                if (!history.current_state.ui_surfaces.isSurfaceOpen(.custom_missions)) return;
+                const row = payloadAs(.custom_mission_row, clicked_payload) orelse return;
+                if (row >= history.session.local_missions.len) return; // stale-list belt
+                // Dupe the path into the current arena: the session
+                // list's strings are backing-owned and a later scan frees
+                // them - the recorded event must not borrow across frames
+                // (the mission-row convention).
+                const mission_path = allocator.dupe(u8, history.session.local_missions[row].path) catch
+                    @panic("failed to allocate mission path");
+                pushPlayerActionAndDrain(history, .{ .player_start_custom_mission = .{
+                    .mission_path = mission_path,
+                } });
+            },
             // A mission row's x button: move the folder into `deleted/`
             // under the persistent dir - the RECOVERABLE delete (the
             // player can restore it by hand; no scan ever touches
@@ -7421,6 +7443,108 @@ test "hub clicks: vendor + dream-guide NPCs toggle their panels, own tile and no
     // A non-walkable tile: no fire.
     handleIdleInput(&history, .{ .tile_clicked = .{ .x = 5, .y = 5 } }, .{});
     try std.testing.expectEqual(@as(usize, 0), history.current_state.event_stack.len);
+}
+
+test "start_custom_mission: a row click starts the mission as a dream (end_hub null, panel closed, hub left)" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var harness = @import("test_harness.zig").Harness.init(backing.allocator());
+
+    // The dream's mission: a saved single-level local mission (the
+    // runfixture shape - mission.txt + level_1.txt + player.txt).
+    try harness.file_source.writeFile("missions/dreamfixture/mission.txt",
+        \\Metadata
+        \\file_format_version 3
+        \\mission_uuid 55555555-5555-5555-5555-555555555555
+        \\name Dream Fixture
+        \\
+    );
+    try harness.file_source.writeFile("missions/dreamfixture/level_1.txt",
+        \\Metadata
+        \\file_format_version 1
+        \\name Dream Fixture Level
+        \\
+        \\Layout
+        \\!=
+        \\
+    );
+    try harness.file_source.writeFile("missions/dreamfixture/player.txt",
+        \\Metadata
+        \\file_format_version 2
+        \\
+        \\MainHandWeapon
+        \\
+        \\OffHandWeapon
+        \\
+        \\Amulet
+        \\
+        \\Coat
+        \\
+        \\Gloves
+        \\
+        \\Pants
+        \\
+        \\Boots
+        \\
+        \\UtilitySkills
+        \\
+    );
+
+    const tiles = [_]types.Vector2{ .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 0 }, .{ .x = 2, .y = 0 } };
+    const npcs = [_]types.NPC{
+        .{ .npc_type = .dream_guide, .position = .{ .x = 1, .y = 0 } },
+    };
+    var history = harness.newHistory(.{
+        .screen = .hub,
+        .event_stack = &.{},
+        .player_data = .{ .current_hub = "home_camp" },
+        .camera = null,
+        .editor = null,
+        .replay_viewer = null,
+        .campaign = null,
+        .mission = null,
+        .level = null,
+        .hub = .{
+            .hub_tiles = &tiles,
+            .player = .{ .position = .{ .x = 0, .y = 0 } },
+            .npcs = &npcs,
+        },
+    });
+    @import("test_harness.zig").runToIdle(&history);
+
+    // The NPC click opens the panel and rescans the local list (the
+    // scan-on-open - the row the click reads was just populated).
+    handleIdleInput(&history, .{ .tile_clicked = .{ .x = 1, .y = 0 } }, .{});
+    @import("test_harness.zig").runToIdle(&history);
+    try std.testing.expect(history.current_state.ui_surfaces.isMiddlePanelOpen(.custom_missions));
+    try std.testing.expectEqual(@as(usize, 1), history.session.local_missions.len);
+
+    // The row click starts the mission. The consumption arm gates on the
+    // open panel + resolves the row's path from the just-scanned list;
+    // the recorded event is `player_start_custom_mission`.
+    handleAnytimeInput(
+        &history,
+        .{ .options_action = .start_custom_mission },
+        .{ .custom_mission_row = 0 },
+        .{ .x = 0, .y = 0 },
+        &.{},
+    );
+
+    // The dream launched: the level is up, the mission working copy
+    // carries NO end hub (a dream is no campaign edge - the
+    // entering-hub fallback owns the return), the hub was left, and the
+    // panel closed with the screen transition.
+    try std.testing.expect(history.current_state.screen == .level);
+    try std.testing.expect(history.current_state.mission != null);
+    try std.testing.expect(history.current_state.mission.?.end_hub == null);
+    try std.testing.expect(history.current_state.hub == null);
+    try std.testing.expect(!history.current_state.ui_surfaces.isMiddlePanelOpen(.custom_missions));
+    // The launch hub is untouched - the exit/complete return goes there.
+    try std.testing.expectEqualStrings("home_camp", history.current_state.player_data.current_hub);
+
+    // The record-time legality trap (dev builds) already validated the
+    // recorded `player_start_custom_mission` during the drain above -
+    // panel open + hub screen, the validator arm's conditions.
 }
 
 test "swap_weapons with both hands empty fires nothing" {

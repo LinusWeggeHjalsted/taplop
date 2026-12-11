@@ -637,6 +637,24 @@ pub fn handlePlayerInputEvent(
                 pushEvents(current, stack.items, allocator);
             }
         },
+        // Dream-guide mission entry (a row in the custom-missions panel):
+        // the dream launch - `start_mission` with end_hub_id NULL (a dream
+        // is no campaign edge; the entering-hub fallback returns the
+        // player to this hub) over the hub exit. Hub-only by the panel's
+        // screen belt; the arm no-ops elsewhere (the interact_with_npc
+        // belt style).
+        .player_start_custom_mission => |start| {
+            if (current.screen != .hub) return;
+            const mission_path = allocator.dupe(u8, start.mission_path) catch
+                @panic("failed to allocate dream mission path");
+            pushEvents(current, &.{
+                .{ .meta_event = .{ .start_mission = .{
+                    .mission_path = mission_path,
+                    .end_hub_id = null,
+                } } },
+                .{ .meta_event = .end_hub },
+            }, allocator);
+        },
         .player_exit_to_menu => {
             if (current.screen == .level) {
                 pushEvents(current, &.{.{ .meta_event = .{ .end_level = .{

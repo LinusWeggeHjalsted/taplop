@@ -2366,6 +2366,23 @@ pub const GameStateHistory = struct {
                             return;
                         }
                     },
+                    // Dream-guide mission entry (a row click in the
+                    // custom-missions panel): the panel must be open on
+                    // the hub screen - its only live open path (the
+                    // open_editor convention: no file existence check,
+                    // replay re-reads the mission files; a broken
+                    // mission is the recoverable reconstruction-read
+                    // failure at start_mission).
+                    .player_start_custom_mission => {
+                        if (!self.current_state.ui_surfaces.isSurfaceOpen(.custom_missions)) {
+                            self.rejectReplay("replay validation: custom mission entry without the panel open");
+                            return;
+                        }
+                        if (self.current_state.screen != .hub) {
+                            self.rejectReplay("replay validation: custom mission entry outside the hub screen");
+                            return;
+                        }
+                    },
                     // Editor Test button: only from the editor's edit mode -
                     // the button exists only there, so anything else in a
                     // crafted log is rejected.
