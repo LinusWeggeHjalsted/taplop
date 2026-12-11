@@ -459,6 +459,7 @@ working rules).
 - [Campaign identity: the addressing split, read side - official content at its shipped path](#campaign-identity-the-addressing-split-read-side---official-content-at-its-shipped-path)
 - [Campaign identity: the bridge drop + the mirror-edit write policy](#campaign-identity-the-bridge-drop--the-mirror-edit-write-policy)
 - [Campaign identity: official-origin saves COPY, keeping the identity (the D-keep settle)](#campaign-identity-official-origin-saves-copy-keeping-the-identity-the-d-keep-settle)
+- [Custom missions: the dream-guide's middle panel (slice 1 - the surface)](#custom-missions-the-dream-guides-middle-panel-slice-1---the-surface)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -25971,3 +25972,57 @@ The author loop is now explicit: shipped content is authored in the
 repo tree; the game never writes anything that plays as official, and
 the author's persistent `campaigns/` copy is just another local
 campaign. All 1162 tests pass.
+
+## Custom missions: the dream-guide's middle panel (slice 1 - the surface)
+
+The custom-mission list a player sees when clicking the dream-guide NPC
+(hub-only, every hub authors one). Settled shape decided with the author
+this session, AMENDING the old Browser design: TWO surfaces with ONE
+synchronized feature set - the middle panel (the diegetic in-hub entry)
+ships first; the full-screen overlay (world-map entry at any time, later
+the main-menu save-pick) is a later phase; online/import tabs land on
+BOTH together. Code vocabulary says `custom_mission` (readability over
+the diegetic "dream"), header says "Play Custom Missions", width equals
+the inventory panel's, rows = name + recency timestamp via the shared
+browser row recipe.
+
+- **One scan, two consumers:** `SessionState.editor_local_missions` ->
+  `local_missions` + `rescanEditorMissionsNow` -> `rescanMissionsNow`
+  (the list was never editor data - the editor browser's Your Missions
+  tab and this panel read the same SessionState list; whichever surface
+  opens rescans, the scan-on-open/keep-on-failure discipline unchanged).
+- **Row-window extraction:** `buildListBrowserContent`'s row block
+  (scroll clamp + empty text + row window + scrollbar) became
+  `emitRowWindow` in browsers.zig, config-driven (optional row action =
+  inert rows - the no-dead-buttons rule; per-tab configs keep the
+  delete-x local-only). The browsers' element order + geometry are
+  unchanged (the timestamp's delete-x inset stays even without an x, so
+  tab switches never shift stamps); the panel reuses the identical
+  recipe. `load_save_row_height` went pub (the shared row constant).
+- **Wiring:** `custom_missions` joins MiddlePanelId (max 5 -> 6 slots) +
+  UiSurfaceId + the exhaustive toggle/close/isSurfaceOpen switches; the
+  `toggle_custom_missions` action is button-only (the
+  `toggle_gear_upgrading` precedent - empty binding context, no
+  keybind); `surfaceToggleLegal` + the census mirror the vendor's
+  hub-only belt; `isNpcInteractionLegal` now accepts `dream_guide` (the
+  click site fires it - a crafted-log rejection class removed with the
+  consumer); the wheel branch + `customMissionsPanelScrollRegion` mirror
+  the vendor's whole-panel capture.
+- **Drive findings (console, scratch dir):** the panel opens from the
+  NPC click with the scan populated (two copied official missions,
+  newest-first by mtime), and BOTH close paths work live (NPC re-click +
+  close button). Two drive lessons: a FIFO script that ends `press
+  left` without `release` leaves the button held, so a later `press
+  left` has no edge (drive artifact, not a game bug); and OPENING the
+  1200px panel shifts the camera clamp, so a world click at pre-open
+  coordinates lands ~5 tiles off - the re-report-after-layout-shift
+  rule extends to world clicks, not just UI strips.
+
+Tests: 1164 (was 1162) - the hub-click drain test now covers the
+dream_guide toggle (open + re-click close), the NPC-legality test
+flipped to legal, the surface census gained the panel's probe, and two
+panel structure tests pin the header + derived rows + inert rows +
+scroll clamp + empty state + the wheel region. The row-click START flow
+(`start_custom_mission` -> `player_start_custom_mission`:
+`start_mission` with `end_hub_id = null` + `end_hub`) is the next
+slice, tracked in TODO -> Content Loading.

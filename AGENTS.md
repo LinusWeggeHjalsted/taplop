@@ -990,15 +990,16 @@ code via `@import("build_info").dev_mode` (comptime-constant per build,
   theme / footprint editor) + the official sprite tables
 - `src/ui/bottom_bar.zig` - the in-game bottom bar
 - `src/ui/panels.zig` - in-game middle panels (inventory/gear/skills/
-  entity inspect/vendor) + slot-content support
+  entity inspect/vendor/custom missions) + slot-content support
 - `src/ui/screens.zig` - error popup, top bar, mission complete/fail
 - `src/ui/options_menu.zig` + `src/ui/main_menu.zig` - the options-menu
   overlay + the title screen (one surface per file, the siblings'
   granularity - the old six-surface menus.zig was split)
 - `src/ui/browsers.zig` - the load-save browser, the editor browser
   (mission list tab), + the campaign browser (the world map's picker):
-  one row/scrollback machinery (the generic `buildListBrowserContent`),
-  N surfaces; the shared scrollbar emitter lives in emit.zig
+  one row/scrollback machinery (the generic `buildListBrowserContent` +
+  the shared `emitRowWindow` the custom-missions middle panel also
+  rides), N surfaces; the shared scrollbar emitter lives in emit.zig
 - `src/ui/world_map.zig` - the world-map overlay's surface (the
   campaign graph's read-side mirror: background, hub icons, bezier
   edges, the top-left campaign button that opens the campaign browser)

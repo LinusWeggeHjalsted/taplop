@@ -999,19 +999,20 @@ fn importMissionFromZip(history: *GameStateHistory, zip_path: []const u8) void {
     // folder is the artifact), and the browser's list rescans so the row
     // appears immediately.
     history.file_source.deleteFile(zip_path) catch {};
-    rescanEditorMissionsNow(history);
+    rescanMissionsNow(history);
 }
 
-/// Scan both mission-browser lists into SessionState, freeing the previous
+/// Scan the shared mission lists into SessionState, freeing the previous
 /// local list (the save_files pattern). The LOCAL list is the persistent
-/// `missions/` dir; the OFFICIAL list is parsed from the embedded mission
-/// files ONCE per session (the embedded map is immutable per build - no
-/// rescan). Runs when the browser OPENS (never in `view()`, which stays
-/// file-free) - no periodic rescan while open: nothing can add a local
-/// mission while the modal is up (a web import triggers its own explicit
-/// rescan), so reopening is the refresh path. An unreadable dir keeps the
-/// previous list rather than blanking the browser.
-pub fn rescanEditorMissionsNow(history: *GameStateHistory) void {
+/// `missions/` dir (both consumers - the editor browser's Your Missions tab
+/// and the custom-missions middle panel); the OFFICIAL list is parsed from
+/// the embedded mission files ONCE per session (the embedded map is
+/// immutable per build - no rescan). Runs when a surface OPENS (never in
+/// `view()`, which stays file-free) - no periodic rescan while open:
+/// nothing can add a local mission while the surface is up (a web import
+/// triggers its own explicit rescan), so a reopen is the refresh path. An
+/// unreadable dir keeps the previous list rather than blanking a surface.
+pub fn rescanMissionsNow(history: *GameStateHistory) void {
     const allocator = history.backing_allocator;
 
     // The two scans are INDEPENDENT: a failure in one keeps that list's
@@ -1019,8 +1020,8 @@ pub fn rescanEditorMissionsNow(history: *GameStateHistory) void {
     // on web's broken-readdir mount must not blank the OFFICIAL tab too -
     // the tabs fail separately or not at all).
     if (history.file_source.listMissions(allocator)) |local| {
-        file_source_mod.freeMissions(allocator, history.session.editor_local_missions);
-        history.session.editor_local_missions = local;
+        file_source_mod.freeMissions(allocator, history.session.local_missions);
+        history.session.local_missions = local;
     } else |_| {} // unreadable dir mid-session: keep the previous list
 
     if (!history.session.editor_official_missions_scanned) {
@@ -1127,14 +1128,14 @@ test "importMissionFromZip: a valid mission zip lands whole (headers-first strea
     // Success: no error, the zip is deleted, the browser list rescans.
     try std.testing.expectEqual(@as(?[]const u8, null), history.session.pending_error);
     try std.testing.expect(!history.file_source.fileExists("mission.zip"));
-    try std.testing.expectEqual(@as(usize, 1), history.session.editor_local_missions.len);
+    try std.testing.expectEqual(@as(usize, 1), history.session.local_missions.len);
 
     // The files landed under the imported dir (id derived from the same
     // rescan the import triggered, not hand-computed), contents verbatim.
-    const mission_id = history.session.editor_local_missions[0].id;
+    const mission_id = history.session.local_missions[0].id;
     try std.testing.expectEqualStrings(
         "First Mission",
-        history.session.editor_local_missions[0].name,
+        history.session.local_missions[0].name,
     );
     const mission_path = try std.fmt.allocPrint(scratch, "missions/{s}/mission.txt", .{mission_id});
     const level_path = try std.fmt.allocPrint(scratch, "missions/{s}/level_1.txt", .{mission_id});

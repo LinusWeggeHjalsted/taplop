@@ -218,6 +218,7 @@ pub fn openMiddlePanel(history: *GameStateHistory, panel_id: types.MiddlePanelId
                 .skills => .skills,
                 .entity_inspect => .entity_inspect,
                 .gear_upgrading => .gear_upgrading,
+                .custom_missions => .custom_missions,
             },
         } },
         history.current_arena.allocator(),

@@ -31,9 +31,11 @@ const lineHeight = ui_element.lineHeight;
 const load_save_header_font_size: i32 = 72;
 const load_save_header_gap: i32 = 32;
 const load_save_row_font_size: i32 = 56;
-/// One save row's height. The scroll unit is the full row PITCH (height +
-/// gap) so scrolled text sits at identical y positions at every offset.
-const load_save_row_height: i32 = 112;
+/// One save row's height - the shared row window's row height (the
+/// custom-missions middle panel rides the same recipe). The scroll unit
+/// is the full row PITCH (height + gap) so scrolled text sits at identical
+/// y positions at every offset.
+pub const load_save_row_height: i32 = 112;
 const load_save_row_gap: i32 = 8;
 const load_save_padding: i32 = 48;
 const load_save_button_gap: i32 = 48; // gap between rows region and bottom buttons
@@ -500,6 +502,182 @@ pub fn buildEditorBrowser(
     }
 }
 
+/// The per-surface configuration of the shared scrollable row window -
+/// the one list-body machinery behind the full-screen browsers (via
+/// `buildListBrowserContent`) and the custom-missions middle panel.
+/// `Entry` needs a `name: []const u8` field (the row label) and
+/// `mtime_ns: i128` (the recency timestamp; 0 = no timestamp, the
+/// official-tab convention).
+pub const RowWindowConfig = struct {
+    Entry: type,
+    /// The row button's action + payload tag. A null action emits INERT
+    /// rows (panel + labels only, nothing clickable) - the no-dead-buttons
+    /// rule: a clickable row arrives with its consumption arm in the same
+    /// commit.
+    row_action: ?types.Action = null,
+    row_payload_tag: ?types.ButtonPayloadTag = null,
+    empty_text: []const u8,
+    /// The row's x delete button (present on deletable rows only): the
+    /// recoverable delete - moves the entry's folder into `deleted/` under
+    /// the persistent dir. The row index rides `row_payload_tag`.
+    delete_action: ?types.Action = null,
+    /// The x tooltip's noun ("mission" / "campaign") - names what the
+    /// button moves.
+    delete_noun: []const u8 = "",
+};
+
+/// The shared scrollable ROW WINDOW: clamps `scroll_offset` against the
+/// visible-row count (authoritative here - only the window knows the row
+/// count), emits the empty-state text or the visible row window (row
+/// panel + row button + name + recency timestamp + the optional delete
+/// x, in that order so hit-testing prefers the x over the row button),
+/// and draws the scrollbar when the entries overflow. Overflowing lists
+/// scroll one full row pitch per notch (the load-save browser's model:
+/// scrolled text sits at identical y positions at every offset).
+pub fn emitRowWindow(
+    comptime config: RowWindowConfig,
+    elements: *UiElementList,
+    allocator: std.mem.Allocator,
+    font_metrics: FontMetrics,
+    rows: Rectangle,
+    entries: []const config.Entry,
+    scroll_offset: *i32,
+) !void {
+    const row_pitch = load_save_row_height + load_save_row_gap;
+    const visible_rows: usize = @intCast(@max(0, @divTrunc(rows.height, row_pitch)));
+
+    // Clamp the scroll offset (authoritative - the input handler can't
+    // know max_scroll_row without the row count).
+    const total_rows: usize = entries.len;
+    const max_scroll_row: i32 = @intCast(total_rows -| @min(total_rows, visible_rows));
+    if (scroll_offset.* < 0) scroll_offset.* = 0;
+    if (scroll_offset.* > max_scroll_row) scroll_offset.* = max_scroll_row;
+    const scrolls = total_rows > visible_rows;
+
+    if (total_rows == 0) {
+        try elements.append(allocator, .{ .text_label = .{
+            .text = config.empty_text,
+            .screen_position = rows.position(),
+            .font_size = load_save_row_font_size,
+            .blocks_input = false,
+        } });
+        return;
+    }
+
+    // Rows widen right up to the scrollbar gutter when one is drawn.
+    const rows_width = if (scrolls)
+        rows.width - scrollbar_width - scrollbar_gap
+    else
+        rows.width;
+
+    const first: usize = @intCast(scroll_offset.*);
+    const last_exclusive = @min(total_rows, first + visible_rows);
+    for (first..last_exclusive) |index| {
+        const cell: Rectangle = .{
+            .x = rows.x,
+            .y = rows.y + @as(i32, @intCast(index - first)) * row_pitch,
+            .width = rows_width,
+            .height = load_save_row_height,
+        };
+        try elements.append(allocator, .{ .nine_slice_panel = .{
+            .sprite_id = "ui/panel",
+            .screen_position = cell.position(),
+            .width = cell.width,
+            .height = cell.height,
+        } });
+        // The row identity rides in the Button payload (the save-row
+        // SlotRef pattern, via the newer Button-payload convention -
+        // rows are never drag sources, so no SlotRef).
+        if (config.row_action) |row_action| {
+            try elements.append(allocator, .{ .button = .{
+                .screen_position = cell.position(),
+                .width = cell.width,
+                .height = cell.height,
+                .action = row_action,
+                .payload = @unionInit(types.ButtonPayload, @tagName(config.row_payload_tag.?), @as(u32, @intCast(index))),
+            } });
+        }
+        // The name sits LEFT-aligned; the recency timestamp (the entry's
+        // max mtime, UTC - the session-log convention) sits right-aligned
+        // in the zone left of the delete button's reserve when one rides
+        // the row (the x lands with the delete config; the timestamp keeps
+        // its final position from the start). Official entries carry
+        // mtime 0 - no timestamp.
+        const label = entries[index].name;
+        try elements.append(allocator, .{ .text_label = .{
+            .text = label,
+            .screen_position = .{
+                .x = cell.x + ui_gap,
+                .y = cell.y + @divFloor(load_save_row_height - load_save_row_font_size, 2),
+            },
+            .font_size = load_save_row_font_size,
+            .blocks_input = false,
+        } });
+        if (entries[index].mtime_ns > 0) {
+            const stamp = session_log.formatMtimeTimestamp(allocator, entries[index].mtime_ns);
+            const stamp_width = font_metrics.measureSpanWidth(text(stamp), load_save_row_font_size);
+            // The zone left of the delete button's reserve - the inset is
+            // kept even when no x rides the row (the browsers' official
+            // tab), so the timestamp never shifts when a surface's
+            // deletable rows appear or disappear.
+            const stamp_right_inset: i32 = ui_element.close_button_size + 2 * ui_gap;
+            const stamp_zone_width = cell.width - stamp_right_inset - ui_gap;
+            if (stamp_width <= stamp_zone_width) {
+                try elements.append(allocator, .{ .text_label = .{
+                    .text = stamp,
+                    .screen_position = .{
+                        .x = cell.x + cell.width - stamp_right_inset - stamp_width,
+                        .y = cell.y + @divFloor(load_save_row_height - load_save_row_font_size, 2),
+                    },
+                    .font_size = load_save_row_font_size,
+                    .blocks_input = false,
+                } });
+            } else {
+                allocator.free(stamp);
+            }
+        }
+
+        // The x delete button (deletable rows only): the shared
+        // close-button visual, flush right + vertically centered. Emitted
+        // LAST so hit-testing prefers it over the full-row button (the
+        // palette-cell convention). One click - the move to deleted/ is
+        // recoverable, so no confirm step.
+        if (config.delete_action) |delete_action| {
+            const delete_cell: Rectangle = .{
+                .x = cell.x + cell.width - ui_element.close_button_size - ui_gap,
+                .y = cell.y + @divFloor(load_save_row_height - ui_element.close_button_size, 2),
+                .width = ui_element.close_button_size,
+                .height = ui_element.close_button_size,
+            };
+            try elements.append(allocator, .{ .button = .{
+                .sprite_id = ui_element.close_button_sprite_id,
+                .screen_position = delete_cell.position(),
+                .width = delete_cell.width,
+                .height = delete_cell.height,
+                .action = delete_action,
+                .payload = @unionInit(types.ButtonPayload, @tagName(config.row_payload_tag.?), @as(u32, @intCast(index))),
+                .tooltip = .{ .body = try allocator.dupe(ui_element.TooltipRow, &.{try @import("tooltip.zig").spanRow(allocator, text(
+                    try std.fmt.allocPrint(allocator, "Deletes this {s} - moves its folder to deleted/ in the game folder (recoverable by hand)", .{config.delete_noun}),
+                ))}) },
+            } });
+        }
+    }
+
+    // Scrollbar: track + thumb, the shared emission.
+    if (scrolls) {
+        try emit.emitScrollbar(
+            elements,
+            allocator,
+            rows.x + rows.width - scrollbar_width,
+            rows.y,
+            rows.height,
+            visible_rows,
+            total_rows,
+            scroll_offset.*,
+        );
+    }
+}
+
 /// The per-surface configuration of the shared list-browser body (the
 /// mission list + the campaign browser - one machinery, N surfaces).
 /// `Entry` needs a `name: []const u8` field (the row label); `Tab` is a
@@ -590,146 +768,39 @@ fn buildListBrowserContent(
         tab_x += tab_width + ui_gap;
     }
 
-    // Rows region: from below the tabs to above the Back button.
-    const rows_y = tabs_y + middle_panel_header_height + load_save_header_gap;
-    const rows_bottom = screen.y + screen.height - load_save_padding -
-        panel_button_height - load_save_button_gap;
-    const rows_height = rows_bottom - rows_y;
-    const row_pitch = load_save_row_height + load_save_row_gap;
-    const visible_rows: usize = @intCast(@max(0, @divTrunc(rows_height, row_pitch)));
-
+    // Rows region: from below the tabs to above the Back button. The
+    // shared row window owns the scroll clamp + rows + scrollbar; local
+    // rows carry the delete x, official content is embedded + read-only
+    // (per-tab configs below).
+    const rows: Rectangle = .{
+        .x = content_x,
+        .y = tabs_y + middle_panel_header_height + load_save_header_gap,
+        .width = content_width,
+        .height = screen.y + screen.height - load_save_padding -
+            panel_button_height - load_save_button_gap -
+            (tabs_y + middle_panel_header_height + load_save_header_gap),
+    };
     const entries = switch (tab) {
         .local => local_entries,
         .official => official_entries,
     };
-
-    // Clamp the scroll offset (authoritative - the input handler can't know
-    // max_scroll_row without the row count).
-    const total_rows: usize = entries.len;
-    const max_scroll_row: i32 = @intCast(total_rows -| @min(total_rows, visible_rows));
-    if (scroll_offset.* < 0) scroll_offset.* = 0;
-    if (scroll_offset.* > max_scroll_row) scroll_offset.* = max_scroll_row;
-    const scrolls = total_rows > visible_rows;
-
-    if (total_rows == 0) {
-        const empty_text = switch (tab) {
-            .local => config.empty_local_text,
-            .official => config.empty_official_text,
-        };
-        try elements.append(allocator, .{ .text_label = .{
-            .text = empty_text,
-            .screen_position = .{ .x = content_x, .y = rows_y },
-            .font_size = load_save_row_font_size,
-            .blocks_input = false,
-        } });
-    } else {
-        // Rows widen right up to the scrollbar gutter when one is drawn.
-        const rows_width = if (scrolls)
-            content_width - scrollbar_width - scrollbar_gap
-        else
-            content_width;
-
-        const first: usize = @intCast(scroll_offset.*);
-        const last_exclusive = @min(total_rows, first + visible_rows);
-        for (first..last_exclusive) |index| {
-            const cell: Rectangle = .{
-                .x = content_x,
-                .y = rows_y + @as(i32, @intCast(index - first)) * row_pitch,
-                .width = rows_width,
-                .height = load_save_row_height,
-            };
-            try elements.append(allocator, .{ .nine_slice_panel = .{
-                .sprite_id = "ui/panel",
-                .screen_position = cell.position(),
-                .width = cell.width,
-                .height = cell.height,
-            } });
-            // The row identity rides in the Button payload (the save-row
-            // SlotRef pattern, via the newer Button-payload convention -
-            // rows are never drag sources, so no SlotRef).
-            try elements.append(allocator, .{ .button = .{
-                .screen_position = cell.position(),
-                .width = cell.width,
-                .height = cell.height,
-                .action = config.row_action,
-                .payload = @unionInit(types.ButtonPayload, @tagName(config.row_payload_tag), @as(u32, @intCast(index))),
-            } });
-            // The name sits LEFT-aligned; the recency timestamp (the
-            // entry's max mtime, UTC - the session-log convention) sits
-            // right-aligned in the zone left of the delete button's
-            // reserve (the x lands with the delete slice; the timestamp
-            // keeps its final position from the start). Official entries
-            // carry mtime 0 - no timestamp.
-            const label = entries[index].name;
-            try elements.append(allocator, .{ .text_label = .{
-                .text = label,
-                .screen_position = .{
-                    .x = cell.x + ui_gap,
-                    .y = cell.y + @divFloor(load_save_row_height - load_save_row_font_size, 2),
-                },
-                .font_size = load_save_row_font_size,
-                .blocks_input = false,
-            } });
-            if (entries[index].mtime_ns > 0) {
-                const stamp = session_log.formatMtimeTimestamp(allocator, entries[index].mtime_ns);
-                const stamp_width = font_metrics.measureSpanWidth(text(stamp), load_save_row_font_size);
-                const stamp_zone_width = cell.width - ui_element.close_button_size - 3 * ui_gap;
-                if (stamp_width <= stamp_zone_width) {
-                    try elements.append(allocator, .{ .text_label = .{
-                        .text = stamp,
-                        .screen_position = .{
-                            .x = cell.x + cell.width - ui_element.close_button_size - 2 * ui_gap - stamp_width,
-                            .y = cell.y + @divFloor(load_save_row_height - load_save_row_font_size, 2),
-                        },
-                        .font_size = load_save_row_font_size,
-                        .blocks_input = false,
-                    } });
-                } else {
-                    allocator.free(stamp);
-                }
-            }
-
-            // The x delete button on LOCAL rows (official content is
-            // embedded + read-only): the shared close-button visual,
-            // flush right + vertically centered. Emitted LAST so
-            // hit-testing prefers it over the full-row button (the
-            // palette-cell convention). One click - the move to deleted/
-            // is recoverable, so no confirm step.
-            if (tab == .local) {
-                const delete_cell: Rectangle = .{
-                    .x = cell.x + cell.width - ui_element.close_button_size - ui_gap,
-                    .y = cell.y + @divFloor(load_save_row_height - ui_element.close_button_size, 2),
-                    .width = ui_element.close_button_size,
-                    .height = ui_element.close_button_size,
-                };
-                try elements.append(allocator, .{ .button = .{
-                    .sprite_id = ui_element.close_button_sprite_id,
-                    .screen_position = delete_cell.position(),
-                    .width = delete_cell.width,
-                    .height = delete_cell.height,
-                    .action = config.delete_action,
-                    .payload = @unionInit(types.ButtonPayload, @tagName(config.row_payload_tag), @as(u32, @intCast(index))),
-                    .tooltip = .{ .body = try allocator.dupe(ui_element.TooltipRow, &.{try @import("tooltip.zig").spanRow(allocator, text(
-                        try std.fmt.allocPrint(allocator, "Deletes this {s} - moves its folder to deleted/ in the game folder (recoverable by hand)", .{config.delete_noun}),
-                    ))}) },
-                } });
-            }
-        }
-
-        // Scrollbar: track + thumb, the shared emission.
-        if (scrolls) {
-            try emit.emitScrollbar(
-                elements,
-                allocator,
-                content_x + content_width - scrollbar_width,
-                rows_y,
-                rows_height,
-                visible_rows,
-                total_rows,
-                scroll_offset.*,
-            );
-        }
+    switch (tab) {
+        .local => try emitRowWindow(listBrowserRowWindowConfig(config, true), elements, allocator, font_metrics, rows, entries, scroll_offset),
+        .official => try emitRowWindow(listBrowserRowWindowConfig(config, false), elements, allocator, font_metrics, rows, entries, scroll_offset),
     }
+}
+
+/// `buildListBrowserContent`'s per-tab row-window config: local rows
+/// carry the delete x (plus its empty text), official rows don't.
+fn listBrowserRowWindowConfig(comptime config: ListBrowserConfig, comptime with_delete: bool) RowWindowConfig {
+    return .{
+        .Entry = config.Entry,
+        .row_action = config.row_action,
+        .row_payload_tag = config.row_payload_tag,
+        .empty_text = if (with_delete) config.empty_local_text else config.empty_official_text,
+        .delete_action = if (with_delete) config.delete_action else null,
+        .delete_noun = if (with_delete) config.delete_noun else "",
+    };
 }
 
 /// The editor browser's MISSION-kind content configuration (the shared

@@ -610,7 +610,7 @@ pub fn view(
                     .mission_draw = mission_draw,
                     .pointer_map_position = pointer_map_position,
                     .reattach_end = reattach_end,
-                    .local_missions = session.editor_local_missions,
+                    .local_missions = session.local_missions,
                     .ui_state = &session.ui_state,
                 },
             ) catch @panic("failed to build campaign editor view");
@@ -826,7 +826,7 @@ pub fn view(
     // (the main-menu gates on the browser + credits below are
     // belt-and-suspenders on that invariant). The lists behind the browser live on SessionState
     // (scanned from the input path - view stays file-free; see
-    // SessionState.editor_local_missions / save_files).
+    // SessionState.local_missions / save_files).
     for (current_state.ui_surfaces.open_overlays) |maybe_surface| {
         const surface = maybe_surface orelse continue;
         switch (surface) {
@@ -913,7 +913,7 @@ pub fn view(
                     font_metrics,
                     ui.screenRect(),
                     session.ui_state.editor_browser_kind,
-                    session.editor_local_missions,
+                    session.local_missions,
                     session.editor_official_missions,
                     session.ui_state.editor_mission_browser_tab,
                     &session.ui_state.editor_mission_scroll_offset,
@@ -1030,6 +1030,7 @@ pub fn view(
             .gear,
             .skills,
             .gear_upgrading,
+            .custom_missions,
             .entity_inspect,
             => @panic("middle panel in the overlay stack"),
         }
@@ -1297,6 +1298,13 @@ fn middlePanelWidth(
             ui.vendorPanelWidth(font_metrics)
         else
             null,
+        // The custom-missions panel is HUB-ONLY too (the dream-guide NPC
+        // lives there; the vendor belt precedent). Width = the inventory
+        // panel's (the settled panel-width decision).
+        .custom_missions => if (current_state.screen == .hub)
+            ui.inventory_panel_width
+        else
+            null,
     };
 }
 
@@ -1449,6 +1457,19 @@ fn buildMiddlePanels(
                     active_theme,
                     session.ui_state.vendor_selected_item,
                     &session.ui_state.vendor_list_scroll_offset,
+                );
+            },
+            .custom_missions => {
+                // The dream-guide's list: the session-held local missions
+                // scan (rescanned when the NPC click opens the panel -
+                // view stays file-free, the editor browser's rule).
+                try ui.buildCustomMissionsPanel(
+                    elements,
+                    allocator,
+                    font_metrics,
+                    bounds,
+                    session.local_missions,
+                    &session.ui_state.custom_missions_scroll_offset,
                 );
             },
         }
@@ -5417,7 +5438,7 @@ test "middle panels occupied width: gaps only between rendered panels" {
     };
 
     // Two rendered panels: one ui_gap between them.
-    level_state.ui_surfaces.open_middle_panels = .{ .inventory, .skills, null, null, null };
+    level_state.ui_surfaces.open_middle_panels = .{ .inventory, .skills, null, null, null, null };
     try std.testing.expectEqual(
         ui.inventory_panel_width + ui.ui_gap + ui.skills_panel_width,
         middlePanelsOccupiedWidth(&level_state, font_metrics),
@@ -5426,7 +5447,7 @@ test "middle panels occupied width: gaps only between rendered panels" {
     // A dead inspect target renders nothing, so it contributes neither
     // width nor a gap on either side.
     level_state.ui_surfaces.inspected_entity_index = 1;
-    level_state.ui_surfaces.open_middle_panels = .{ .inventory, .entity_inspect, .skills, null, null };
+    level_state.ui_surfaces.open_middle_panels = .{ .inventory, .entity_inspect, .skills, null, null, null };
     try std.testing.expectEqual(
         ui.inventory_panel_width + ui.ui_gap + ui.skills_panel_width,
         middlePanelsOccupiedWidth(&level_state, font_metrics),
@@ -5465,7 +5486,7 @@ test "camera view region: bars bound vertically, panels bound horizontally" {
     }, full);
 
     // Panels open: the region starts at the occupied right edge.
-    level_state.ui_surfaces.open_middle_panels = .{ .inventory, null, null, null, null };
+    level_state.ui_surfaces.open_middle_panels = .{ .inventory, null, null, null, null, null };
     const occupied = cameraViewRegion(&level_state, font_metrics, 1.0).?;
     try std.testing.expectEqual(ui.inventory_panel_width, occupied.x);
     try std.testing.expectEqual(types.reference_width - ui.inventory_panel_width, occupied.width);
@@ -7155,6 +7176,10 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
                 // (hub-only) and renders no toggle button of its own - no
                 // probe entry, the full_combat_log precedent.
                 .gear_upgrading => screen == .hub,
+                // The custom-missions panel opens only from the
+                // dream-guide NPC (hub-only, the vendor precedent); its
+                // close button is its probe entry below.
+                .custom_missions => screen == .hub,
                 // The inspect panel reads current_state.level (a live
                 // inspected entity); the right-click gesture is level-only,
                 // and the keyboard toggle on hub renders nothing.
@@ -7179,6 +7204,9 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
         // The vendor panel's own close button is its probe (it renders
         // on the hub; NPC-click opens it, no keybind/button exists).
         .{ .surface = .gear_upgrading, .actions = &.{.toggle_gear_upgrading} },
+        // The custom-missions panel's own close button is its probe (the
+        // vendor precedent - it renders on the hub; NPC-click opens it).
+        .{ .surface = .custom_missions, .actions = &.{.toggle_custom_missions} },
         .{ .surface = .gear, .actions = &.{.toggle_gear} },
         .{ .surface = .skills, .actions = &.{.toggle_skills} },
         .{ .surface = .entity_inspect, .actions = &.{.toggle_entity_inspect} },
@@ -7207,7 +7235,7 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
             }
             if (probe.surface == .inventory or probe.surface == .gear or
                 probe.surface == .skills or probe.surface == .entity_inspect or
-                probe.surface == .gear_upgrading)
+                probe.surface == .gear_upgrading or probe.surface == .custom_missions)
             {
                 const panel: types.MiddlePanelId = switch (probe.surface) {
                     .inventory => .inventory,
@@ -7215,6 +7243,7 @@ test "surface-screen census: surfaceToggleLegal mirrors the view's emission cont
                     .skills => .skills,
                     .entity_inspect => .entity_inspect,
                     .gear_upgrading => .gear_upgrading,
+                    .custom_missions => .custom_missions,
                     else => unreachable,
                 };
                 render_state.ui_surfaces.openMiddlePanel(panel);

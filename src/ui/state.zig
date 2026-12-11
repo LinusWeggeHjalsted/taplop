@@ -257,6 +257,11 @@ pub const UiState = struct {
     /// Cleared on every open. Off the undo timeline like the other scrolls.
     editor_mission_scroll_offset: i32 = 0,
 
+    /// The custom-missions middle panel's scroll offset, in ROWS - the
+    /// mission browser's exact scroll model. Cleared when the NPC click
+    /// opens the panel. Off the undo timeline like the other scrolls.
+    custom_missions_scroll_offset: i32 = 0,
+
     /// Which tab the campaign browser is showing (Your Campaigns /
     /// Official). View affordance - the editor_mission_browser_tab
     /// convention; reset to `.local` on every open.

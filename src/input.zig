@@ -403,6 +403,10 @@ pub const InGameInput = struct {
     /// The vendor panel's close button (the applyAction fold of
     /// `.toggle_gear_upgrading` - button-only, no keybind).
     toggle_gear_upgrading: bool = false,
+    /// The custom-missions panel's close button (the applyAction fold of
+    /// `.toggle_custom_missions` - button-only, no keybind, the vendor
+    /// precedent).
+    toggle_custom_missions: bool = false,
     toggle_skills: bool = false,
     toggle_entity_inspect: bool = false,
     toggle_world_map: bool = false,
@@ -709,6 +713,7 @@ pub fn applyAction(player_input: *PlayerInput, action: types.Action) void {
         .toggle_inventory => player_input.anytime.in_game.toggle_inventory = true,
         .toggle_gear => player_input.anytime.in_game.toggle_gear = true,
         .toggle_gear_upgrading => player_input.anytime.in_game.toggle_gear_upgrading = true,
+        .toggle_custom_missions => player_input.anytime.in_game.toggle_custom_missions = true,
         .toggle_skills => player_input.anytime.in_game.toggle_skills = true,
         // The vendor panel's click dispatches ride the options_action
         // channel (their identity rides the Button payload).

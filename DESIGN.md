@@ -3161,21 +3161,36 @@ settled; implementation is mostly pending (the VFS layer is the foundation).
 
 ### Browser (the custom-mission selector)
 
-- A new full-screen overlay (alongside `world_map` / `full_combat_log`
-  in the overlay stack). Reachable from three triggers, one UI:
-  1. The dreamguide NPC in any hub (diegetic entry).
-  2. The main menu (a button alongside New Game / Continue).
-  3. The world map.
-- Tabs/content:
-  - **Acquired missions** (already in the persistent `missions/`
-    dir) - click to start. Enumerated via
-    `FileSource.listMissions` (see below).
-  - **Online browse** (fetch list from the database, preview metadata,
-    download into the persistent dir) - only once online services ship;
-    absent/disabled until then. Fetch-to-local-then-play so no active
-    connection is needed after download.
-  - **Import from file** (zip upload / local path) - the offline sharing
-    path, always available, no account needed.
+Two surfaces, ONE feature set - synchronized as the tabs land on each
+(the full-screen surface is a later phase; the middle panel ships first):
+
+- **The middle panel (BUILT - the in-hub surface):** a dream-guide NPC
+  click in any hub toggles the `custom_missions` middle panel (width =
+  the inventory panel's, header "Play Custom Missions", the shared
+  close button; re-clicking the NPC closes it, the vendor-toggle
+  precedent). It lists the ACQUIRED missions (below) via the shared
+  browser row window (`emitRowWindow` - the same machinery behind the
+  full-screen browsers: name + recency timestamp, newest first,
+  wheel-scrollable, "No custom missions yet" empty state). Clicking a
+  row starts the mission (see Dreams above - `end_hub_id = null`, the
+  entering-hub return). The scan rides the session-held
+  `SessionState.local_missions` list (the editor browser's Your
+  Missions tab reads the same list - one scan per surface-open).
+- **The full-screen overlay (later phase):** alongside `world_map` /
+  `full_combat_log` in the overlay stack, reachable from the world map
+  at any time (and the main menu once the save-pick machinery lands).
+  Same content; the two surfaces' feature sets stay synchronized as
+  tabs land (online browse + import below).
+- **Acquired missions** (already in the persistent `missions/` dir) -
+  click to start. Enumerated via `FileSource.listMissions` (see
+  below).
+- **Online browse** (fetch list from the database, preview metadata,
+  download into the persistent dir) - only once online services ship;
+  absent/disabled until then. Fetch-to-local-then-play so no active
+  connection is needed after download. Lands on BOTH surfaces together.
+- **Import from file** (zip upload / local path) - the offline sharing
+  path, always available, no account needed. Lands on BOTH surfaces
+  together.
 - **Folder convention:** `missions/<id>/` where `<id>` is the folder
   name. Editor-saved and online-downloaded missions use `<uuid>_<slug>`
   (UUID generated at mission creation, stored in `mission_uuid` in
@@ -3195,8 +3210,9 @@ settled; implementation is mostly pending (the VFS layer is the foundation).
   mission.txt are SKIPPED (broken/half-installed missions aren't offered).
   Persistent-dir only (no VFS - the local collection is the source of
   truth; transient acquisitions persist into this dir first). The EDITOR's
-  editor browser reuses this scan for its Your Missions tab; the dream
-  browser will reuse it too. `FileSource.listOfficialMissions` is the
+  editor browser reuses this scan for its Your Missions tab; the
+  custom-missions middle panel reads the same session-held list (one
+  scan per surface-open, whichever opens rescans). `FileSource.listOfficialMissions` is the
   Official-tab sibling (comptime embedded path list + runtime metadata
   parse, same entry shape).
 
@@ -4031,7 +4047,7 @@ installed campaign's map at any time and SWITCH by acting on it:
   ACTIVE campaign clears it - the map falls back to the live GameState
   campaign) and closes the browser via the recorded surface toggle;
   the pick itself is never recorded (replay-irrelevant, the
-  `editor_local_missions` pattern). Recorded clicks (2d acting) carry
+  `local_missions` pattern). Recorded clicks (2d acting) carry
   fully resolved payloads (campaign uuid + dir, hub uuid + dir,
   mission path, end destination) - the mission-browser-row precedent;
   legality never reads the cache.
@@ -4122,7 +4138,7 @@ names is an extension of an existing read, not a new one. The map view,
 the dim-undiscovered mirror, and (2d) acting legality + resolved event
 payloads read STATE; `view()` stays file-free.
 - **Viewing another campaign goes through the session-scoped graph
-  cache** (`SessionState.viewed_campaign`; the `editor_local_missions`
+  cache** (`SessionState.viewed_campaign`; the `local_missions`
   pattern: idle-input acquisition, SessionState-held, replay-irrelevant):
   picking a campaign in the browser derives ITS graph with the same
   loader chain into the cache. The browser's tabs list `listCampaigns`
@@ -4953,9 +4969,9 @@ power - starter + drops + purchases - however the points got there.
   `gear_upgrading` middle panel, display name "Gear Upgrading") opens
   ONLY from the vendor: clicking the NPC pushes `interact_with_npc`,
   whose handler toggles the surface - re-clicking the vendor closes it;
-  no keybind, no bottom-bar button. A `dream_guide` NPC click stays
-  unfired until its consumer (the dreams browser) lands - a recorded
-  no-op undo step is worse than a silent tile.
+  no keybind, no bottom-bar button. A `dream_guide` NPC click toggles the
+  custom-missions middle panel the same way (DESIGN → Custom Missions &
+  Online Services → Browser - the same handler arm routes by NPC type).
 - The panel is a middle panel, two equal columns (the width sized for
   the worst case in the left-flush stack: inventory + gear + vendor + 2
   gaps exactly fill the reference width). The ITEM LIST: one panel-button

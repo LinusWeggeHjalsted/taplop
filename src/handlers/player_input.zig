@@ -1546,13 +1546,11 @@ pub fn handlePlayerInputEvent(
             }
         },
         // Hub NPC interaction: thin - the interacted NPC's TYPE routes it.
-        // The upgrade vendor (gear_upgrader) is the first real consumer:
-        // the click toggles the vendor panel (re-clicking the NPC closes
-        // it - DESIGN → Gear Upgrading → The surface). A dream_guide has
-        // no consumer yet (the dreams browser is unbuilt), so the live
-        // click site never fires it - a recorded no-op would be worse
-        // than a silent tile; a crafted log carrying one is rejected at
-        // the validator.
+        // Both consumers toggle a middle panel (re-clicking the NPC closes
+        // it): the upgrade vendor (DESIGN → Gear Upgrading → The surface)
+        // and the dream guide's custom-missions panel (DESIGN → Custom
+        // Missions & Online Services → Browser). The OPEN-half scan lives
+        // at the input site (a session side effect, never here).
         .interact_with_npc => |interact| {
             const hub = current.hub orelse return;
             if (interact.npc_index >= hub.npcs.len) return;
@@ -1560,7 +1558,9 @@ pub fn handlePlayerInputEvent(
                 .gear_upgrader => pushEvents(current, &.{.{ .meta_event = .{ .toggle_ui_surface = .{
                     .surface = .gear_upgrading,
                 } } }}, allocator),
-                .dream_guide => {},
+                .dream_guide => pushEvents(current, &.{.{ .meta_event = .{ .toggle_ui_surface = .{
+                    .surface = .custom_missions,
+                } } }}, allocator),
             }
         },
 

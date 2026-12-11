@@ -10,6 +10,7 @@ const ui_element = @import("element.zig");
 const emit = @import("emit.zig");
 const tooltip = @import("tooltip.zig");
 const state = @import("../state.zig");
+const browsers = @import("browsers.zig");
 const lookups = @import("../generated_lookups.zig");
 const Effect = @import("../effect.zig").Effect;
 
@@ -569,6 +570,90 @@ pub fn vendorPanelScrollRegion(ui_elements: []const ui_element.UiElement) ?types
         }
     }
     return null;
+}
+
+/// The custom-missions panel's wheel-capture region (the
+/// vendorPanelScrollRegion pattern: keyed on the panel's unique close
+/// button). Null when the panel isn't on screen this frame.
+pub fn customMissionsPanelScrollRegion(ui_elements: []const ui_element.UiElement) ?types.Rectangle {
+    var close_right: ?i32 = null;
+    var close_top: ?i32 = null;
+    for (ui_elements) |element| {
+        switch (element) {
+            .button => |button| if (button.action == .toggle_custom_missions) {
+                close_right = button.screen_position.x + button.width;
+                close_top = button.screen_position.y;
+            },
+            else => {},
+        }
+    }
+    const right_edge = close_right orelse return null;
+    const top = close_top.?;
+    for (ui_elements) |element| {
+        switch (element) {
+            .nine_slice_panel => |panel| {
+                if (panel.screen_position.x + panel.width == right_edge and
+                    panel.screen_position.y == top)
+                {
+                    return .{
+                        .x = panel.screen_position.x,
+                        .y = top,
+                        .width = panel.width,
+                        .height = panel.height,
+                    };
+                }
+            },
+            else => {},
+        }
+    }
+    return null;
+}
+
+/// The custom-missions panel's row-window config (the shared browser row
+/// recipe - name + recency timestamp, newest first - via the same
+/// machinery behind the full-screen browsers). No delete x: the panel is
+/// a PLAYER, not a manager - deleting a mission stays in the editor
+/// browser.
+const custom_missions_row_window_config = browsers.RowWindowConfig{
+    .Entry = @import("../file_source.zig").FileSource.MissionEntry,
+    .empty_text = "No custom missions yet",
+};
+
+/// The dream-guide's custom-mission list (DESIGN → Custom Missions &
+/// Online Services → Browser): the shared middle-panel shell (solid
+/// background + `emitPanelHeader` - the header title + close button)
+/// over the shared scrollable row window. Rows are INERT until the
+/// start-flow lands (no dead buttons: a row button arrives with its
+/// consumption arm in the same commit).
+pub fn buildCustomMissionsPanel(
+    elements: *UiElementList,
+    allocator: std.mem.Allocator,
+    font_metrics: FontMetrics,
+    bounds: Rectangle,
+    missions: []const @import("../file_source.zig").FileSource.MissionEntry,
+    scroll_offset: *i32,
+) !void {
+    try elements.append(allocator, .{ .nine_slice_panel = .{
+        .sprite_id = "ui/panel",
+        .screen_position = bounds.position(),
+        .width = bounds.width,
+        .height = bounds.height,
+    } });
+    const content = try emitPanelHeader(elements, allocator, bounds, "Play Custom Missions", .toggle_custom_missions);
+    try browsers.emitRowWindow(
+        custom_missions_row_window_config,
+        elements,
+        allocator,
+        font_metrics,
+        .{
+            .x = content.x + ui_gap,
+            .y = content.y + ui_gap,
+            .width = content.width - 2 * ui_gap,
+            .height = content.height - 2 * ui_gap,
+        },
+        missions,
+        scroll_offset,
+    );
 }
 
 /// One upgradeable item the vendor panel lists: the slot it lives in +
@@ -2898,4 +2983,112 @@ test "vendorPanelScrollRegion: the close button + background pin the panel's bou
 
     // No panel emission: no region.
     try std.testing.expectEqual(@as(?types.Rectangle, null), vendorPanelScrollRegion(&.{}));
+}
+
+// ───────────────────────── buildCustomMissionsPanel ─────────────────────────
+
+test "buildCustomMissionsPanel: header + close button + derived rows, inert until the start flow lands" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const MissionEntry = @import("../file_source.zig").FileSource.MissionEntry;
+
+    const missions = [_]MissionEntry{
+        .{ .id = "a", .path = "missions/a", .name = "Alpha Raid", .level_count = 2, .has_custom_assets = false, .author_turns = null, .mtime_ns = 1794681933 * std.time.ns_per_s },
+        .{ .id = "b", .path = "missions/b", .name = "Beta Raid", .level_count = 1, .has_custom_assets = true, .author_turns = null, .mtime_ns = 1794681932 * std.time.ns_per_s },
+    };
+    const bounds = Rectangle{
+        .x = 100,
+        .y = 96,
+        .width = ui_element.inventory_panel_width,
+        .height = middle_panel_height,
+    };
+    var elements: UiElementList = .empty;
+    var scroll: i32 = 0;
+    try buildCustomMissionsPanel(&elements, allocator, vendor_test_metrics, bounds, &missions, &scroll);
+
+    // The header title + the close button.
+    var saw_title = false;
+    var close_buttons: usize = 0;
+    for (elements.items) |element| switch (element) {
+        .text_label => |label| if (std.mem.eql(u8, label.text, "Play Custom Missions")) {
+            saw_title = true;
+        },
+        .button => |button| if (button.action == .toggle_custom_missions) {
+            close_buttons += 1;
+        },
+        else => {},
+    };
+    try std.testing.expect(saw_title);
+    try std.testing.expectEqual(@as(usize, 1), close_buttons);
+
+    // The rows derive from the list: one row panel per entry, the names
+    // in scan order, a timestamp per nonzero mtime.
+    var row_panels: usize = 0;
+    var saw_alpha = false;
+    var saw_beta = false;
+    var timestamps: usize = 0;
+    for (elements.items) |element| switch (element) {
+        .nine_slice_panel => |panel| if (panel.height == browsers.load_save_row_height) {
+            row_panels += 1;
+        },
+        .text_label => |label| {
+            if (std.mem.eql(u8, label.text, "Alpha Raid")) saw_alpha = true;
+            if (std.mem.eql(u8, label.text, "Beta Raid")) saw_beta = true;
+            if (label.text.len > 0 and label.text[0] == '2') timestamps += 1;
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(@as(usize, 2), row_panels);
+    try std.testing.expect(saw_alpha and saw_beta);
+    try std.testing.expectEqual(@as(usize, 2), timestamps);
+
+    // Rows are INERT (no row buttons - the start flow lands with its
+    // consumption arm; no dead buttons). The close button is the panel's
+    // only button.
+    var buttons: usize = 0;
+    for (elements.items) |element| switch (element) {
+        .button => buttons += 1,
+        else => {},
+    };
+    try std.testing.expectEqual(@as(usize, 1), buttons);
+
+    // The scroll clamps authoritatively (the row window owns the count).
+    scroll = 5;
+    var clamped_elements: UiElementList = .empty;
+    try buildCustomMissionsPanel(&clamped_elements, allocator, vendor_test_metrics, bounds, &missions, &scroll);
+    try std.testing.expectEqual(@as(i32, 0), scroll);
+}
+
+test "buildCustomMissionsPanel: an empty list shows the placeholder; the scroll region pins the panel's bounds" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const bounds = Rectangle{
+        .x = 0,
+        .y = 96,
+        .width = ui_element.inventory_panel_width,
+        .height = middle_panel_height,
+    };
+    var elements: UiElementList = .empty;
+    var scroll: i32 = 0;
+    try buildCustomMissionsPanel(&elements, allocator, vendor_test_metrics, bounds, &.{}, &scroll);
+
+    var saw_placeholder = false;
+    for (elements.items) |element| switch (element) {
+        .text_label => |label| if (std.mem.eql(u8, label.text, "No custom missions yet")) {
+            saw_placeholder = true;
+        },
+        else => {},
+    };
+    try std.testing.expect(saw_placeholder);
+
+    // The derived wheel region IS the panel's bounds (the vendor pattern).
+    const region = customMissionsPanelScrollRegion(elements.items).?;
+    try std.testing.expectEqual(bounds.x, region.x);
+    try std.testing.expectEqual(bounds.y, region.y);
+    try std.testing.expectEqual(bounds.width, region.width);
+    try std.testing.expectEqual(bounds.height, region.height);
+    try std.testing.expectEqual(@as(?types.Rectangle, null), customMissionsPanelScrollRegion(&.{}));
 }

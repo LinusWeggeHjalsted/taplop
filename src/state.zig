@@ -253,16 +253,17 @@ pub const SessionState = struct {
     /// only leak is the FINAL list at process exit (bounded, one slice).
     save_files: []file_source_mod.SaveFileEntry = &.{},
 
-    /// The LOCAL missions listed in the editor's mission browser (the
-    /// Your Missions tab: `missions/` in the persistent dir). Scanned from
-    /// the input path when the browser OPENS (never `view()`, which stays
-    /// file-free) - no periodic rescan while open: nothing can add a local
-    /// mission while the modal is up (a web import triggers its own explicit
-    /// rescan), so a reopen is the refresh path. Owned by
+    /// The LOCAL missions under `missions/` in the persistent dir (the
+    /// editor browser's Your Missions tab + the custom-missions middle
+    /// panel - one list per concern, rescanned by whichever surface opens).
+    /// Scanned from the input path when a surface OPENS (never `view()`,
+    /// which stays file-free) - no periodic rescan while open: nothing can
+    /// add a local mission while the surface is up (a web import triggers
+    /// its own explicit rescan), so a reopen is the refresh path. Owned by
     /// `backing_allocator`; each scan frees the previous list, so the only
     /// leak is the FINAL list at process exit (the editor_mission_sprites
     /// pattern).
-    editor_local_missions: []file_source_mod.FileSource.MissionEntry = &.{},
+    local_missions: []file_source_mod.FileSource.MissionEntry = &.{},
 
     /// The OFFICIAL missions listed in the editor's mission browser (the
     /// Official tab: the shipped embedded campaign missions). Parsed from
@@ -276,7 +277,7 @@ pub const SessionState = struct {
 
     /// The LOCAL campaigns listed in the campaign browser (the Your
     /// Campaigns tab: `campaigns/` in the persistent dir - see
-    /// `file_source.listCampaigns`). The editor_local_missions pattern:
+    /// `file_source.listCampaigns`). The local_missions pattern:
     /// scanned when the browser OPENS (view stays file-free, no periodic
     /// rescan while open - reopening is the refresh path), owned by
     /// `backing_allocator`, each scan freeing the previous list.
@@ -1348,7 +1349,7 @@ pub const GameStateHistory = struct {
         self.session.editor_tile_drag_visited.deinit(allocator);
         self.session.last_number_start_by_entity.deinit(allocator);
         file_source_mod.freeSaveFiles(allocator, self.session.save_files);
-        file_source_mod.freeMissions(allocator, self.session.editor_local_missions);
+        file_source_mod.freeMissions(allocator, self.session.local_missions);
         file_source_mod.freeMissions(allocator, self.session.editor_official_missions);
         file_source_mod.freeCampaigns(allocator, self.session.campaign_browser_local);
         file_source_mod.freeCampaigns(allocator, self.session.campaign_browser_official);
@@ -3168,10 +3169,9 @@ pub const GameStateHistory = struct {
                     .swap_hands,
                     => {},
                     // Hub NPC interaction: the npc_index must address a
-                    // live gear_upgrader on the hub screen (the only
-                    // type the click site fires - a dream_guide log
-                    // entry is a crafted no-op the live path can't
-                    // produce).
+                    // live clickable NPC type on the hub screen
+                    // (gear_upgrader, dream_guide - the types the click
+                    // site fires).
                     .interact_with_npc => |interact| {
                         self.validateNpcInteraction(interact);
                     },
@@ -3310,13 +3310,17 @@ pub const GameStateHistory = struct {
     }
 
     /// An NPC interaction is legal when the screen is the hub and
-    /// `npc_index` addresses a gear_upgrader - the only type the live
-    /// click site fires (see the interact_with_npc handler arm).
+    /// `npc_index` addresses a live NPC of a clickable type - the types
+    /// the click site fires (gear_upgrader → the vendor panel,
+    /// dream_guide → the custom-missions panel; see the interact_with_npc
+    /// handler arm).
     fn isNpcInteractionLegal(self: *GameStateHistory, interact: events.Interaction) bool {
         if (self.current_state.screen != .hub) return false;
         const hub = self.current_state.hub orelse return false;
         if (interact.npc_index >= hub.npcs.len) return false;
-        return hub.npcs[interact.npc_index].npc_type == .gear_upgrader;
+        return switch (hub.npcs[interact.npc_index].npc_type) {
+            .gear_upgrader, .dream_guide => true,
+        };
     }
 
     fn validateNpcInteraction(self: *GameStateHistory, interact: events.Interaction) void {
@@ -3492,6 +3496,10 @@ pub const GameStateHistory = struct {
             // NPC (hub-only - no keybind, no button; DESIGN → Gear
             // Upgrading → The surface).
             .gear_upgrading => screen == .hub,
+            // The custom-missions panel opens only by clicking the
+            // dream-guide NPC (hub-only, the vendor precedent; DESIGN →
+            // Custom Missions & Online Services → Browser).
+            .custom_missions => screen == .hub,
             // The inspect panel reads current_state.level (a live
             // inspected entity); the right-click gesture is level-only,
             // and the keyboard toggle on hub renders nothing - a hub
@@ -4157,7 +4165,7 @@ test "transitionScreen closes every UI surface" {
         .hub = null,
         .ui_surfaces = .{
             .open_overlays = .{ .options_menu, null, null, null, null, null, null, null, null, null, null },
-            .open_middle_panels = .{ .inventory, .skills, null, null, null },
+            .open_middle_panels = .{ .inventory, .skills, null, null, null, null },
             .inspected_entity_index = 3,
         },
     };
@@ -4884,9 +4892,9 @@ test "isNpcInteractionLegal: the interaction legality core" {
     // The vendor: legal.
     try std.testing.expect(history.isNpcInteractionLegal(.{ .npc_index = 0 }));
 
-    // The dream guide: no consumer yet, the live click site never fires
-    // it - a crafted log carrying it is rejected.
-    try std.testing.expect(!history.isNpcInteractionLegal(.{ .npc_index = 1 }));
+    // The dream guide: legal too - its consumer (the custom-missions
+    // panel) is wired; the click site fires it like the vendor.
+    try std.testing.expect(history.isNpcInteractionLegal(.{ .npc_index = 1 }));
 
     // Out of range / outside the hub screen: rejected.
     try std.testing.expect(!history.isNpcInteractionLegal(.{ .npc_index = 2 }));

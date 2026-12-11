@@ -1618,7 +1618,7 @@ pub fn handleAnytimeInput(
             if (!history.current_state.ui_surfaces.isSurfaceOpen(.editor_browser)) {
                 history.session.ui_state.editor_mission_scroll_offset = 0;
                 history.session.ui_state.editor_mission_browser_tab = .local;
-                mission_io.rescanEditorMissionsNow(history);
+                mission_io.rescanMissionsNow(history);
                 // The campaign content's view state + lists (the same
                 // SessionState lists the world-map browser reads - one
                 // list per concern, rescanned by whichever browser
@@ -3952,7 +3952,7 @@ pub fn handleAnytimeInput(
                 if (!history.current_state.ui_surfaces.isSurfaceOpen(.editor_browser)) return;
                 const row = payloadAs(.editor_mission_row, clicked_payload) orelse return;
                 const missions = switch (history.session.ui_state.editor_mission_browser_tab) {
-                    .local => history.session.editor_local_missions,
+                    .local => history.session.local_missions,
                     .official => history.session.editor_official_missions,
                 };
                 if (row >= missions.len) return; // stale-list belt (list can't shift mid-open, but cheap)
@@ -3979,8 +3979,8 @@ pub fn handleAnytimeInput(
                 if (!history.current_state.ui_surfaces.isSurfaceOpen(.editor_browser)) return;
                 if (history.session.ui_state.editor_mission_browser_tab != .local) return;
                 const row = payloadAs(.editor_mission_row, clicked_payload) orelse return;
-                if (row >= history.session.editor_local_missions.len) return; // stale-list belt
-                const mission_id = allocator.dupe(u8, history.session.editor_local_missions[row].id) catch
+                if (row >= history.session.local_missions.len) return; // stale-list belt
+                const mission_id = allocator.dupe(u8, history.session.local_missions[row].id) catch
                     @panic("failed to allocate mission id");
                 defer allocator.free(mission_id);
                 file_source_mod.moveEntryToDeleted(history.file_source, allocator, "missions", mission_id) catch {
@@ -3990,7 +3990,7 @@ pub fn handleAnytimeInput(
                     );
                     return;
                 };
-                mission_io.rescanEditorMissionsNow(history);
+                mission_io.rescanMissionsNow(history);
             },
             // A campaign row's x button - EITHER surface's rows (the
             // editor browser's campaign kind and the world-map campaign
@@ -4221,7 +4221,7 @@ pub fn handleAnytimeInput(
                 if (history.current_state.screen != .campaign_editor) return;
                 const editor = history.current_state.campaign_editor orelse return;
                 if (editor.picker == .import_mission) return;
-                mission_io.rescanEditorMissionsNow(history);
+                mission_io.rescanMissionsNow(history);
                 pushPlayerActionAndDrain(history, .{ .player_open_campaign_picker = .{
                     .picker = .import_mission,
                 } });
@@ -4444,7 +4444,7 @@ pub fn handleAnytimeInput(
     // dispatch); while it's open, everything else is blocked. The wheel
     // scrolls the row list - whole-row ticks (the load-save browser's
     // model), lower clamp here, upper clamp authoritative in the builder.
-    // No periodic rescan while open (see SessionState.editor_local_missions).
+    // No periodic rescan while open (see SessionState.local_missions).
     // The zip-import marker is polled here: a completed web upload extracts
     // into missions/ + rescans, so the new row appears immediately.
     // The import seam serves BOTH campaign browsers (the editor browser
@@ -4597,6 +4597,15 @@ pub fn handleAnytimeInput(
             } });
         }
 
+        // The custom-missions panel's close button. HUB-ONLY for the same
+        // reason as the vendor's (the panel opens only via the dream-guide
+        // NPC - the surfaceToggleLegal mirror).
+        if (in_game.toggle_custom_missions and history.current_state.screen == .hub) {
+            pushPlayerActionAndDrain(history, .{ .player_toggle_ui_surface = .{
+                .surface = .custom_missions,
+            } });
+        }
+
         // Level-only (the right-click gesture's own gate - the panel reads
         // current_state.level, which hub screens never have): a hub press
         // is a no-op BEFORE recording, not a recorded illegal toggle (the
@@ -4746,6 +4755,18 @@ pub fn handleAnytimeInput(
                 history.session.ui_state.vendor_list_scroll_offset -= delta_rows;
                 if (history.session.ui_state.vendor_list_scroll_offset < 0) {
                     history.session.ui_state.vendor_list_scroll_offset = 0;
+                }
+            }
+        } else if (ui.customMissionsPanelScrollRegion(ui_elements)) |panel_region| {
+            // The custom-missions panel captures the wheel the same way
+            // (the vendor's whole-panel settle). Lower clamp here; the
+            // panel's row-window builder clamps the upper bound in place
+            // (authoritative - it knows the row count).
+            if (panel_region.contains(pointer_position)) {
+                const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
+                history.session.ui_state.custom_missions_scroll_offset -= delta_rows;
+                if (history.session.ui_state.custom_missions_scroll_offset < 0) {
+                    history.session.ui_state.custom_missions_scroll_offset = 0;
                 }
             }
         } else if (editor_palette_group) |group_index| {
@@ -5449,23 +5470,36 @@ pub fn handleIdleInput(
             // An NPC on the clicked tile: a gear_upgrader is the upgrade
             // vendor - the click toggles the vendor panel (re-clicking
             // closes it - DESIGN → Gear Upgrading → The surface). A
-            // dream_guide has no consumer yet (the dreams browser is
-            // unbuilt), so its clicks fire nothing - a recorded no-op
-            // would be worse than a silent tile. Walking onto an NPC
-            // tile never fires either way: NPC tiles aren't walkable,
-            // and the move branch below gates on `clicked_npc`.
+            // dream_guide opens the custom-missions panel the same way
+            // (DESIGN → Custom Missions & Online Services → Browser):
+            // the OPEN half rescans the local missions list + resets the
+            // scroll (class-2 view state, direct writes decided from the
+            // pre-toggle state - the editor browser's open-reset pattern);
+            // the recorded half is the ordinary interact_with_npc. Walking
+            // onto an NPC tile never fires either way: NPC tiles aren't
+            // walkable, and the move branch below gates on
+            // `clicked_npc`.
             var clicked_npc = false;
-            var vendor_index: ?u32 = null;
+            var interact_index: ?u32 = null;
             for (hub.npcs, 0..) |npc, npc_index| {
                 if (npc.position.x == clicked_position.x and
                     npc.position.y == clicked_position.y)
                 {
                     clicked_npc = true;
-                    if (npc.npc_type == .gear_upgrader) vendor_index = @intCast(npc_index);
+                    switch (npc.npc_type) {
+                        .gear_upgrader => interact_index = @intCast(npc_index),
+                        .dream_guide => {
+                            if (!history.current_state.ui_surfaces.isSurfaceOpen(.custom_missions)) {
+                                history.session.ui_state.custom_missions_scroll_offset = 0;
+                                mission_io.rescanMissionsNow(history);
+                            }
+                            interact_index = @intCast(npc_index);
+                        },
+                    }
                     break;
                 }
             }
-            if (vendor_index) |npc_index| {
+            if (interact_index) |npc_index| {
                 event_push.pushPlayerAction(current, .{ .interact_with_npc = .{
                     .npc_index = npc_index,
                 } }, allocator);
@@ -7317,7 +7351,7 @@ test "hub exit click resolves the destination through the campaign edge table (d
     }
 }
 
-test "hub clicks: vendor NPC toggles the panel, dream_guide and own tile fire nothing, walkable tile moves" {
+test "hub clicks: vendor + dream-guide NPCs toggle their panels, own tile and non-walkable tile fire nothing, walkable tile moves" {
     var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer backing.deinit();
     var harness = @import("test_harness.zig").Harness.init(backing.allocator());
@@ -7361,11 +7395,21 @@ test "hub clicks: vendor NPC toggles the panel, dream_guide and own tile fire no
     @import("test_harness.zig").runToIdle(&history);
     try std.testing.expect(!history.current_state.ui_surfaces.isMiddlePanelOpen(.gear_upgrading));
 
-    // The dream guide's tile: no consumer yet - no fire (no recorded
-    // no-op), and no walk onto the tile either.
+    // The dream guide's tile: fires interact_with_npc, which opens the
+    // custom-missions panel (no walk onto the tile either way - NPC
+    // tiles aren't walkable).
     handleIdleInput(&history, .{ .tile_clicked = .{ .x = 1, .y = 0 } }, .{});
-    try std.testing.expectEqual(@as(usize, 0), history.current_state.event_stack.len);
+    try std.testing.expectEqual(@as(usize, 1), history.current_state.event_stack.len);
+    try std.testing.expect(history.current_state.event_stack[0].player_input_event == .interact_with_npc);
     try std.testing.expectEqual(types.Vector2{ .x = 0, .y = 0 }, history.current_state.hub.?.player.position);
+    @import("test_harness.zig").runToIdle(&history);
+    try std.testing.expect(history.current_state.ui_surfaces.isMiddlePanelOpen(.custom_missions));
+
+    // Re-clicking the dream guide closes the panel (the toggle
+    // semantics).
+    handleIdleInput(&history, .{ .tile_clicked = .{ .x = 1, .y = 0 } }, .{});
+    @import("test_harness.zig").runToIdle(&history);
+    try std.testing.expect(!history.current_state.ui_surfaces.isMiddlePanelOpen(.custom_missions));
 
     // A walkable other tile: fires move_player and moves.
     handleIdleInput(&history, .{ .tile_clicked = .{ .x = 3, .y = 0 } }, .{});

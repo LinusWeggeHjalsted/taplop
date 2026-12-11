@@ -290,7 +290,7 @@ pub fn loadCampaignGraph(
 }
 
 /// Scan both campaign-browser lists into SessionState, freeing the
-/// previous local list (the rescanEditorMissionsNow pattern). The LOCAL
+/// previous local list (the rescanMissionsNow pattern). The LOCAL
 /// list is the persistent `campaigns/` dir; the OFFICIAL list is parsed
 /// from the embedded map ONCE per session (immutable per build). Runs
 /// when the browser OPENS (view stays file-free); reopening is the

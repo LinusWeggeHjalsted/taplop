@@ -206,6 +206,12 @@ pub const Action = enum {
     /// The surface); this action exists for the close button's click
     /// dispatch, not the keybind vocabulary.
     toggle_gear_upgrading,
+    /// The custom-missions panel's close button. Deliberately UNKEYBOARDABLE
+    /// (no binding context - the toggle_gear_upgrading precedent): the
+    /// panel opens only by clicking a dream-guide NPC (DESIGN → Custom
+    /// Missions & Online Services → Browser); this action exists for the
+    /// close button's click dispatch, not the keybind vocabulary.
+    toggle_custom_missions,
     /// A vendor-panel item-list row was clicked (make it the selected
     /// item). The row's `UpgradeItemRef` rides the click payload
     /// (`ButtonPayload.vendor_item`); a pure UiState selection write.
@@ -1464,8 +1470,10 @@ fn actionBindingContextsSwitch(action: Action) BindingContextSet {
         // The vendor panel's clicks - button-only BY DESIGN (empty set:
         // no binding context, so the settings keybinds UI never offers
         // them). The panel is NPC-click-only (DESIGN → Gear Upgrading →
-        // The surface).
+        // The surface). The custom-missions panel's close button rides the
+        // same empty set (the toggle_gear_upgrading precedent).
         .toggle_gear_upgrading,
+        .toggle_custom_missions,
         .select_vendor_item,
         .purchase_upgrade,
         => .{},
@@ -1770,6 +1778,7 @@ pub fn actionButtonPayload(action: Action) ?ButtonPayloadTag {
         .toggle_inventory,
         .toggle_gear,
         .toggle_gear_upgrading,
+        .toggle_custom_missions,
         .toggle_skills,
         .toggle_entity_inspect,
         .toggle_world_map,
@@ -3461,9 +3470,12 @@ pub const MiddlePanelId = enum {
     skills,
     entity_inspect,
     gear_upgrading,
+    /// The dream-guide's custom-mission list (hub-only - the panel opens
+    /// by clicking the NPC). Width = the inventory panel's.
+    custom_missions,
 };
 
-pub const max_middle_panels: usize = 5;
+pub const max_middle_panels: usize = 6;
 
 /// Capacity of the overlay stack below: exactly the stackable surface
 /// count (every modal in `UiSurfaceId` minus the middle panels), so the
@@ -3491,6 +3503,7 @@ pub const UiSurfaceId = enum {
     skills,
     entity_inspect,
     gear_upgrading,
+    custom_missions,
     world_map,
     full_combat_log,
     /// The mission-complete announcement: a stack member for z-order +
@@ -3592,6 +3605,7 @@ pub const UiSurfaceState = struct {
             .gear => self.toggleMiddlePanel(.gear),
             .skills => self.toggleMiddlePanel(.skills),
             .gear_upgrading => self.toggleMiddlePanel(.gear_upgrading),
+            .custom_missions => self.toggleMiddlePanel(.custom_missions),
             .entity_inspect => {
                 self.toggleMiddlePanel(.entity_inspect);
                 self.inspected_entity_index = null;
@@ -3617,6 +3631,7 @@ pub const UiSurfaceState = struct {
             .gear => self.isMiddlePanelOpen(.gear),
             .skills => self.isMiddlePanelOpen(.skills),
             .gear_upgrading => self.isMiddlePanelOpen(.gear_upgrading),
+            .custom_missions => self.isMiddlePanelOpen(.custom_missions),
             .entity_inspect => self.isMiddlePanelOpen(.entity_inspect),
         };
     }
@@ -3679,6 +3694,7 @@ pub const UiSurfaceState = struct {
             .gear => self.closeMiddlePanel(.gear),
             .skills => self.closeMiddlePanel(.skills),
             .gear_upgrading => self.closeMiddlePanel(.gear_upgrading),
+            .custom_missions => self.closeMiddlePanel(.custom_missions),
             .entity_inspect => {
                 self.closeMiddlePanel(.entity_inspect);
                 self.inspected_entity_index = null;
@@ -3823,33 +3839,33 @@ test "UiSurfaceState.toggleMiddlePanel: open order is display order; reopen land
     surfaces.toggleMiddlePanel(.inventory);
     surfaces.toggleMiddlePanel(.skills);
     try std.testing.expectEqual(
-        Panels{ .inventory, .skills, null, null, null },
+        Panels{ .inventory, .skills, null, null, null, null },
         surfaces.open_middle_panels,
     );
 
     // Closing a middle panel compacts the rest (contiguous prefix).
     surfaces.toggleMiddlePanel(.inventory);
     try std.testing.expectEqual(
-        Panels{ .skills, null, null, null, null },
+        Panels{ .skills, null, null, null, null, null },
         surfaces.open_middle_panels,
     );
 
     // Reopening appends rightmost - it does not recall its pre-close slot.
     surfaces.toggleMiddlePanel(.inventory);
     try std.testing.expectEqual(
-        Panels{ .skills, .inventory, null, null, null },
+        Panels{ .skills, .inventory, null, null, null, null },
         surfaces.open_middle_panels,
     );
 
     // Closing the rightmost panel leaves the prefix intact.
     surfaces.toggleMiddlePanel(.inventory);
     try std.testing.expectEqual(
-        Panels{ .skills, null, null, null, null },
+        Panels{ .skills, null, null, null, null, null },
         surfaces.open_middle_panels,
     );
     surfaces.toggleMiddlePanel(.skills);
     try std.testing.expectEqual(
-        Panels{ null, null, null, null, null },
+        Panels{ null, null, null, null, null, null },
         surfaces.open_middle_panels,
     );
 }
@@ -3862,10 +3878,10 @@ test "UiSurfaceState.toggleMiddlePanel: a full panel strip closes, compacts, and
     // equals the id count, so every real panel id FITS the strip - the
     // guard is exercised through a hand-set array (duplicates in the raw
     // slots; live toggles keep the strip unique).
-    surfaces.open_middle_panels = .{ .inventory, .inventory, .gear, .gear, .skills };
+    surfaces.open_middle_panels = .{ .inventory, .inventory, .gear, .gear, .skills, .skills };
     surfaces.openMiddlePanel(.entity_inspect);
     try std.testing.expectEqual(
-        Panels{ .inventory, .inventory, .gear, .gear, .skills },
+        Panels{ .inventory, .inventory, .gear, .gear, .skills, .skills },
         surfaces.open_middle_panels,
     );
 
@@ -3877,12 +3893,12 @@ test "UiSurfaceState.toggleMiddlePanel: a full panel strip closes, compacts, and
     }
     surfaces.toggleMiddlePanel(.inventory);
     try std.testing.expectEqual(
-        Panels{ .gear, .skills, .entity_inspect, .gear_upgrading, null },
+        Panels{ .gear, .skills, .entity_inspect, .gear_upgrading, .custom_missions, null },
         surfaces.open_middle_panels,
     );
     surfaces.toggleMiddlePanel(.inventory);
     try std.testing.expectEqual(
-        Panels{ .gear, .skills, .entity_inspect, .gear_upgrading, .inventory },
+        Panels{ .gear, .skills, .entity_inspect, .gear_upgrading, .custom_missions, .inventory },
         surfaces.open_middle_panels,
     );
 }
@@ -3902,7 +3918,7 @@ test "UiSurfaceState.toggle routes each surface id to its representation" {
     try std.testing.expectEqual(@as(?u32, null), surfaces.inspected_entity_index);
     try std.testing.expectEqualSlices(
         ?MiddlePanelId,
-        &.{ .inventory, .gear, null, null, null },
+        &.{ .inventory, .gear, null, null, null, null },
         &surfaces.open_middle_panels,
     );
     // Slot order IS open order (bottom-first); the world map opened
@@ -4026,7 +4042,7 @@ test "UiSurfaceState.inspectEntity opens, retargets, and closes" {
     try std.testing.expectEqual(@as(?u32, 4), surfaces.inspected_entity_index);
     try std.testing.expectEqualSlices(
         ?MiddlePanelId,
-        &.{ .entity_inspect, null, null, null, null },
+        &.{ .entity_inspect, null, null, null, null, null },
         &surfaces.open_middle_panels,
     );
     // Close.

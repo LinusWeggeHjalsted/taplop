@@ -267,11 +267,11 @@ multi-salvage - all DONE (DONE.md). Open:
 
 ## NPC Interaction
 
-- interact_with_npc: the vendor consumer is WIRED (a `gear_upgrader`
-  click toggles the gear-upgrading panel, re-click closes - DESIGN → Gear
-  Upgrading → The surface). `dream_guide` clicks stay unfired until the
-  dreams browser lands (no recorded no-ops); a future dialogue system
-  would be its own consumer family.
+- interact_with_npc: both consumers are WIRED (`gear_upgrader` → the
+  gear-upgrading panel; `dream_guide` → the custom-missions middle
+  panel, re-click closes - DESIGN → Custom Missions & Online Services
+  → Browser); a future dialogue system would be its own consumer
+  family.
 - NPC dialogue system
 - NPC types - SETTLED (see DESIGN → Campaigns & the Campaign Editor →
   File formats): `NpcType = { gear_upgrader, dream_guide }` - the whole
@@ -320,8 +320,9 @@ LOW PRIORITY - the official campaign comes first; slices when it lands:
       ladder config.
 - [ ] OPEN: build-mode entry - NPC flow vs button vs shop segue; decide
       at implementation.
-- Note: the dreamguide NPC (dreams browser entry, every hub) is already
-      designed - DESIGN → Custom Missions & Online Services → Browser.
+- Note: the dreamguide NPC is WIRED as the custom-missions panel's
+      entry (every hub authors one). The panel remainder is tracked
+      above (Content Loading → dreams browser remainder).
 - Note: the Gear Upgrading tail-price script stays blocked on the boss
       drop table; boss weapon skins ride the same content work.
 
@@ -733,6 +734,14 @@ looking:
   fully populate the source ("loading mission...") before emitting
   start_mission.
 
+- **Dreams browser remainder (the middle panel itself is BUILT - DESIGN
+  → Custom Missions & Online Services → Browser):** the row-click START
+  flow (a `start_custom_mission` action + row-index payload feeding a
+  `player_start_custom_mission` orchestrator: `start_mission` with
+  `end_hub_id = null` + `end_hub` from the hub screen, the
+  open_editor_mission_row click pattern), the full-screen overlay
+  surface (world-map entry at any time + the main-menu save-pick), and
+  the online/import tabs (both surfaces together, synchronized).
 - **Content hash v2 - artifact scope (design settled - DESIGN → Custom
   Missions & Online Services → Content identity):** slices 1 + 2 DONE
   (DONE.md, "content hash v2 - the artifact-scope extension"). Remaining:
@@ -816,7 +825,8 @@ Done items in DONE.md. Open:
       need the proven-loadable `.!` layout or the hub loads NAMELESS
       (both cost a debugging round-trip this session; the shapes are
       recorded in the dir-tidy DONE entry). One
-      `test_harness.seedMinimalCampaignAt(dir)` (campaign.txt + one
+      test_harness.seedMinimalCampaignAt (bare name - not yet landed)
+      (campaign.txt + one
       hub + one mission, the shapes the loaders accept) would make
       future campaign tests fixture-blind.
 - **A hand-placed mirror has no visibility (low priority, session

@@ -8253,8 +8253,8 @@ test "mission browser: row click opens the mission, tab switch resets scroll, wh
     input_handlers.handleAnytimeInput(&history, .{
         .toggle_editor_browser = true,
     }, null, .{ .x = 0, .y = 0 }, &.{});
-    try testing.expectEqual(@as(usize, 1), history.session.editor_local_missions.len);
-    try testing.expectEqualStrings("missions/test_mission", history.session.editor_local_missions[0].path);
+    try testing.expectEqual(@as(usize, 1), history.session.local_missions.len);
+    try testing.expectEqualStrings("missions/test_mission", history.session.local_missions[0].path);
 
     // While the browser is open the wheel scrolls its rows (whole rows,
     // lower-clamped at 0 - wheel-up past the top stays; the upper clamp is
@@ -8342,8 +8342,8 @@ test "mission import: a picked zip extracts into missions/, the row appears, the
 
     // The row: name + the save-convention dir path derived from the zip's
     // mission.txt (uuid + sanitized name).
-    try testing.expectEqual(@as(usize, 1), history.session.editor_local_missions.len);
-    const entry = history.session.editor_local_missions[0];
+    try testing.expectEqual(@as(usize, 1), history.session.local_missions.len);
+    const entry = history.session.local_missions[0];
     try testing.expectEqualStrings("Skeleton Den", entry.name);
     try testing.expectEqualStrings(
         "missions/a1b2c3d4-e5f6-7890-abcd-ef1234567890_Skeleton Den",
@@ -8391,10 +8391,10 @@ test "mission import: an OS-made zip with a single root folder strips it" {
 
     // The root stripped (mission.txt found at the stripped root), the junk
     // skipped (no stray files inside the mission dir), one row.
-    try testing.expectEqual(@as(usize, 1), history.session.editor_local_missions.len);
+    try testing.expectEqual(@as(usize, 1), history.session.local_missions.len);
     try testing.expectEqualStrings(
         "missions/22222222-2222-2222-2222-222222222222_Skeleton Den",
-        history.session.editor_local_missions[0].path,
+        history.session.local_missions[0].path,
     );
     try testing.expect(!harness.file_source.fileExists(
         "missions/22222222-2222-2222-2222-222222222222_Skeleton Den/.DS_Store",
@@ -8431,7 +8431,7 @@ test "mission import: an unsafe entry name fails whole - popup, nothing written"
     // The popup explains, the list stays empty, and NOTHING was written -
     // names are validated before the first write (never half-imported).
     try testing.expect(history.session.pending_error != null);
-    try testing.expectEqual(@as(usize, 0), history.session.editor_local_missions.len);
+    try testing.expectEqual(@as(usize, 0), history.session.local_missions.len);
     try testing.expect(!harness.file_source.fileExists("missions"));
     try testing.expect(!harness.file_source.fileExists("../escape.txt"));
 
@@ -8463,7 +8463,7 @@ test "mission import: a zip without mission.txt pops up instead of extracting" {
     input_handlers.handleAnytimeInput(&history, .{}, null, .{ .x = 0, .y = 0 }, &.{});
 
     try testing.expect(history.session.pending_error != null);
-    try testing.expectEqual(@as(usize, 0), history.session.editor_local_missions.len);
+    try testing.expectEqual(@as(usize, 0), history.session.local_missions.len);
     try testing.expect(!harness.file_source.fileExists(".mission_import_marker"));
 }
 
