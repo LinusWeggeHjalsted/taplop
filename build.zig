@@ -439,7 +439,9 @@ pub fn build(b: *std.Build) !void {
     test_step.dependOn(&install_tests.step);
 
     // === Sound asset overview (scripts/sound_report.sh) ===
-    // A host tool that walks the engine's enums and writes sound_report.md -
+    // A host tool that walks the engine's enums and writes sound_report.md
+    // + sound_report.json (one walk, two artifacts: the human inventory and
+    // a machine-readable mirror for the sound designer's Max/MSP tooling) -
     // the sound designer's complete inventory of wired paths (status per
     // asset: shipped / shadowed / MISSING-silent). Root lives in src/ so it
     // can import types.zig; the same `generated` + `build_info` modules the
@@ -461,9 +463,9 @@ pub fn build(b: *std.Build) !void {
     sound_report_exe.root_module.addImport("generated_assets", assets_module);
     const sound_report_run = b.addRunArtifact(sound_report_exe);
     // Runs from the project root so it can stat assets/ + write
-    // sound_report.md where the developer expects it.
+    // sound_report.md / sound_report.json where the developer expects it.
     sound_report_run.setCwd(b.path("."));
-    const sound_report_step = b.step("sound-report", "Generate sound_report.md (the wired-sound asset inventory)");
+    const sound_report_step = b.step("sound-report", "Generate sound_report.md + sound_report.json (the wired-sound asset inventory)");
     sound_report_step.dependOn(&sound_report_run.step);
 
     // === Art asset overview (scripts/art_report.sh) ===

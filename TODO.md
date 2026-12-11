@@ -636,7 +636,8 @@ missing is a pure ASSET DROP** - the sound designer prioritizes on his own;
 `.wav` or `.ogg`, persistent-dir shadowing works mid-session for layers
 (miss-not-cached). **NO FALLBACKS: a missing sound is silence**, so the
 status is always honest - `scripts/sound_report.sh` regenerates
-`sound_report.md`, the complete per-path inventory with statuses (shipped /
+`sound_report.md` (plus `sound_report.json`, a machine-readable mirror of
+the same walk for the sound designer's Max/MSP tooling), the complete per-path inventory with statuses (shipped /
 shadowed / MISSING) resolved against both the assets tree and the
 persistent dir. That report IS the shopping list - don't hand-maintain a
 second one here.

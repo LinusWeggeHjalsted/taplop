@@ -904,13 +904,16 @@ scrubbing is silent. The architecture mirrors `PendingWrite`:
     shipped).
 - **The sound asset overview** (`src/sound_report.zig`, a host build tool:
   `scripts/sound_report.sh` → `zig build sound-report`, run on demand -
-  never part of a normal build) regenerates `sound_report.md`: every
-  wired path walked off the enums (new skills/actions appear
-  automatically), each with its trigger description + a status resolved
-  against BOTH the shipped `assets/` tree and the persistent dir
-  (`shipped (.ogg)` / `shadowed (.wav)` / `MISSING (silent)`). The
-  designer's complete inventory - the truth the no-fallbacks policy makes
-  exact.
+  never part of a normal build) regenerates two artifacts from one
+  collected walk: `sound_report.md` (the human-facing inventory) and
+  `sound_report.json` (a machine-readable mirror - statuses as enums,
+  categories, layer bases, repo-relative paths - for the sound
+  designer's Max/MSP tooling). Every wired path walked off the enums
+  (new skills/actions appear automatically), each with its trigger
+  description + a status resolved against BOTH the shipped `assets/`
+  tree and the persistent dir (`shipped (.ogg)` / `shadowed (.wav)` /
+  `MISSING (silent)`). The designer's complete inventory - the truth
+  the no-fallbacks policy makes exact.
 - **`SoundId` enum** (types.zig) - one variant per sfx file under
   `assets/audio/sfx/` - the BASE sounds (skill-type bases weapon_base /
   spell_base / cantrip_base / enchantment_base / curse_base, the item base,

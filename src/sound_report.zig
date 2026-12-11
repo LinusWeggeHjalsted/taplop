@@ -1,10 +1,14 @@
 //! Sound asset overview generator - a build tool, never part of the game.
 //! `zig build sound-report` (wrapped by scripts/sound_report.sh) walks the
 //! engine's own enums (SoundId / SkillId / Action / ItemActionSound) and
-//! writes `sound_report.md` at the project root: EVERY wired sound path, its
-//! status against the shipped assets + the persistent-dir shadows, and what
-//! triggers it. Enum-keyed so new skills/actions/bases appear automatically -
-//! no hand-maintained list to drift. See DESIGN → Audio (layered cues).
+//! writes two artifacts at the project root, both from the SAME collected
+//! walk so they can never disagree: `sound_report.md` (the human-facing
+//! inventory - EVERY wired sound path, its status against the shipped
+//! assets + the persistent-dir shadows, what triggers it) and
+//! `sound_report.json` (a machine-readable mirror of the same list for
+//! external tooling - the sound designer's Max/MSP patch consumes it).
+//! Enum-keyed so new skills/actions/bases appear automatically - no
+//! hand-maintained list to drift. See DESIGN → Audio (layered cues).
 
 const std = @import("std");
 const types = @import("types.zig");
@@ -12,10 +16,57 @@ const file_source = @import("file_source.zig");
 const lookups = @import("generated_lookups.zig");
 const persistent_path = @import("persistent_path.zig");
 
-/// One reported sound asset: the project-relative path (extension-less -
-/// `.wav`/`.ogg` both resolve, `.wav` tried first) + the human description.
+/// The report's sections - the markdown emitter walks the enum's field
+/// order, so collection order and section order stay locked together.
+const SoundCategory = enum {
+    music,
+    base,
+    one_shot,
+    skill_layer,
+    button_layer,
+    item_layer,
+};
+
+/// What actually plays for an asset: the persistent-dir shadow wins over a
+/// shipped file at runtime, so `shadowed` outranks `shipped` when both
+/// exist (the raw extensions stay available as separate fields).
+const AssetPlayStatus = enum {
+    shipped,
+    shadowed,
+    missing,
+};
+
+/// One reported sound asset, fully derived (statuses probed, stem cut
+/// from the path) - both renderers read these fields, nothing recomputes
+/// per output format.
 const SoundAsset = struct {
+    /// Project-relative, extension-less - `.wav`/`.ogg` both resolve at
+    /// runtime (`.wav` tried first); the exact drop-in location for asset
+    /// shadowing.
     path: []const u8,
+    /// `path`'s basename (no directory, no extension) - the asset's name.
+    stem: []const u8,
+    category: SoundCategory,
+    /// Which base cue this asset layers over (null for one-shots, the
+    /// bases themselves, and music).
+    base: ?[]const u8 = null,
+    /// The human description (what triggers the sound).
+    description: []const u8,
+    status: AssetPlayStatus,
+    /// Which extension resolved in the shipped `assets/` tree (null =
+    /// not shipped).
+    shipped_ext: ?[]const u8 = null,
+    /// Which extension resolved in the persistent dir - a shadow that
+    /// overrides the shipped copy at runtime (null = no shadow).
+    shadowed_ext: ?[]const u8 = null,
+};
+
+/// The authored half of a SoundAsset: what the enum walks know before the
+/// file probing happens. `appendAsset` derives the rest.
+const SoundAssetSpec = struct {
+    path: []const u8,
+    category: SoundCategory,
+    base: ?[]const u8 = null,
     description: []const u8,
 };
 
@@ -54,15 +105,154 @@ pub fn main() !void {
     }) catch null;
     defer if (persistent_dir) |dir| std.Io.Dir.close(dir, io);
 
-    var report: std.ArrayList(u8) = .empty;
-    var counts: ReportCounts = .{};
+    var assets: std.ArrayList(SoundAsset) = .empty;
+    try collectAssets(allocator, &assets, cwd, persistent_dir, io);
 
+    var report: std.ArrayList(u8) = .empty;
+    try renderMarkdown(allocator, &report, assets.items, persistent_dir_path);
+    try cwd.writeFile(io, .{
+        .sub_path = "sound_report.md",
+        .data = report.items,
+    });
+
+    const json = try renderJson(allocator, assets.items);
+    try cwd.writeFile(io, .{
+        .sub_path = "sound_report.json",
+        .data = json,
+    });
+
+    var counts: ReportCounts = .{};
+    for (assets.items) |asset| {
+        if (asset.shipped_ext != null) counts.shipped += 1;
+        if (asset.shadowed_ext != null) counts.shadowed += 1;
+        if (asset.status == .missing) counts.missing += 1;
+    }
+    std.debug.print(
+        "sound_report.md + sound_report.json written: {d} shipped, {d} shadowed, {d} missing\n",
+        .{ counts.shipped, counts.shadowed, counts.missing },
+    );
+}
+
+/// The one walk both artifacts render from: every wired sound, in section
+/// order (music stack, SoundId bases + one-shots, skill layers, button
+/// layers, item layers).
+fn collectAssets(
+    allocator: std.mem.Allocator,
+    assets: *std.ArrayList(SoundAsset),
+    cwd: std.Io.Dir,
+    persistent_dir: ?std.Io.Dir,
+    io: std.Io,
+) !void {
+    try appendAsset(allocator, assets, cwd, persistent_dir, io, .{
+        .path = "assets/audio/music/ambient",
+        .category = .music,
+        .description = "the always-on base track, plays everywhere",
+    });
+    var layer_index: usize = 1;
+    while (layer_index <= types.max_music_layers) : (layer_index += 1) {
+        try appendAsset(allocator, assets, cwd, persistent_dir, io, .{
+            .path = try std.fmt.allocPrint(
+                allocator,
+                "assets/audio/music/ambient_layer_{d}",
+                .{layer_index},
+            ),
+            .category = .music,
+            .description = try std.fmt.allocPrint(
+                allocator,
+                "intensity layer {d} - on while {d}+ enemies are aggro'd",
+                .{ layer_index, layer_index },
+            ),
+        });
+    }
+
+    for (std.meta.tags(types.SoundId)) |sound| {
+        const is_base = isBase(sound);
+        try appendAsset(allocator, assets, cwd, persistent_dir, io, .{
+            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/{s}", .{@tagName(sound)}),
+            .category = if (is_base) .base else .one_shot,
+            .description = if (is_base) baseDescription(sound) else oneShotDescription(sound),
+        });
+    }
+
+    for (std.meta.tags(types.SkillId)) |skill_id| {
+        const base_name = if (lookups.getSkillDefinition(skill_id)) |definition|
+            @tagName(types.skillTypeBaseSound(definition.skill_type))
+        else
+            "<unknown base>";
+        try appendAsset(allocator, assets, cwd, persistent_dir, io, .{
+            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/skills/{s}_layer", .{@tagName(skill_id)}),
+            .category = .skill_layer,
+            .base = base_name,
+            .description = try std.fmt.allocPrint(allocator, "the {s} skill - plays over {s}", .{ @tagName(skill_id), base_name }),
+        });
+    }
+
+    for (std.meta.tags(types.Action)) |action| {
+        if (types.actionSoundUnwired(action)) continue;
+        const note: []const u8 = if (types.actionIsSkillSlot(action))
+            "skill slot - prepare/unprepare feedback (the cast itself plays the skill cue)"
+        else
+            "fires on the button release + the keybind, when the action does something";
+        try appendAsset(allocator, assets, cwd, persistent_dir, io, .{
+            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/buttons/{s}_layer", .{@tagName(action)}),
+            .category = .button_layer,
+            .base = "button_base_up",
+            .description = try std.fmt.allocPrint(allocator, "`{s}` - {s}", .{ @tagName(action), note }),
+        });
+    }
+
+    for (std.meta.tags(types.ItemActionSound)) |item_action| {
+        try appendAsset(allocator, assets, cwd, persistent_dir, io, .{
+            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/items/{s}_layer", .{@tagName(item_action)}),
+            .category = .item_layer,
+            .base = "item_base",
+            .description = itemActionDescription(item_action),
+        });
+    }
+}
+
+/// Probe one spec's statuses + derive its stem, appending the complete
+/// asset. The single derivation site for the values both renderers read.
+fn appendAsset(
+    allocator: std.mem.Allocator,
+    assets: *std.ArrayList(SoundAsset),
+    cwd: std.Io.Dir,
+    persistent_dir: ?std.Io.Dir,
+    io: std.Io,
+    spec: SoundAssetSpec,
+) !void {
+    const probed = assetStatus(io, cwd, persistent_dir, spec.path);
+    const stem = if (std.mem.lastIndexOfScalar(u8, spec.path, '/')) |slash|
+        spec.path[slash + 1 ..]
+    else
+        spec.path;
+    try assets.append(allocator, .{
+        .path = spec.path,
+        .stem = stem,
+        .category = spec.category,
+        .base = spec.base,
+        .description = spec.description,
+        .status = playStatus(probed),
+        .shipped_ext = probed.shipped_ext,
+        .shadowed_ext = probed.shadowed_ext,
+    });
+}
+
+/// Render the human-facing markdown inventory from the collected walk.
+fn renderMarkdown(
+    allocator: std.mem.Allocator,
+    report: *std.ArrayList(u8),
+    assets: []const SoundAsset,
+    persistent_dir_path: []const u8,
+) !void {
     try report.print(allocator,
         \\# taplop sound asset overview
         \\
         \\Auto-generated from the engine's enums - every wired sound is listed,
         \\and new skills/actions appear here automatically. Regenerate with
-        \\`scripts/sound_report.sh`.
+        \\`scripts/sound_report.sh` (the same walk also writes
+        \\`sound_report.json`, a machine-readable mirror of this list for
+        \\tooling - paths, categories, statuses, layer bases).
         \\
         \\**How to add or replace a sound:** place a file at
         \\`{s}/<path>` - the persistent directory overrides the shipped copy
@@ -78,158 +268,57 @@ pub fn main() !void {
         \\plus a specific `_layer`. Which half is percussive vs ambient is a
         \\per-family authoring choice - the names don't presume it.
         \\
-        \\## Music (looping streams)
-        \\
-        \\One layer fades in per aggro'd enemy (~1s crossfade), in order -
-        \\write as many as you like, up to {d}. ALL stems (base included)
-        \\must be identical-length, sample-aligned loops (one DAW session).
-        \\
-    , .{ persistent_dir_path, types.max_music_layers });
-    try reportAsset(allocator, &report, cwd, persistent_dir, io, .{
-        .path = "assets/audio/music/ambient",
-        .description = "the always-on base track, plays everywhere",
-    }, &counts);
-    var layer_index: usize = 1;
-    while (layer_index <= types.max_music_layers) : (layer_index += 1) {
-        const path = try std.fmt.allocPrint(
-            allocator,
-            "assets/audio/music/ambient_layer_{d}",
-            .{layer_index},
-        );
-        const description = try std.fmt.allocPrint(
-            allocator,
-            "intensity layer {d} - on while {d}+ enemies are aggro'd",
-            .{ layer_index, layer_index },
-        );
-        try reportAsset(allocator, &report, cwd, persistent_dir, io, .{
-            .path = path,
-            .description = description,
-        }, &counts);
+    , .{persistent_dir_path});
+    for (std.meta.tags(SoundCategory)) |category| {
+        try report.print(allocator, "\n## {s}\n", .{markdownSectionTitle(category)});
+        if (try markdownSectionProse(allocator, category)) |prose| {
+            try report.appendSlice(allocator, prose);
+        }
+        for (assets) |asset| {
+            if (asset.category != category) continue;
+            const status_text = try statusString(allocator, asset);
+            try report.print(allocator, "- `{s}` - {s} **[{s}]**\n", .{
+                asset.path,
+                asset.description,
+                status_text,
+            });
+        }
     }
-
-    try report.print(allocator,
-        \\
-        \\## Bases (the category layer of a layered cue)
-        \\
-    , .{});
-    for (std.meta.tags(types.SoundId)) |sound| {
-        if (!isBase(sound)) continue;
-        try reportAsset(allocator, &report, cwd, persistent_dir, io, .{
-            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/{s}", .{@tagName(sound)}),
-            .description = baseDescription(sound),
-        }, &counts);
-    }
-
-    try report.print(allocator,
-        \\
-        \\## One-shot event sounds (played alone, no layer)
-        \\
-    , .{});
-    for (std.meta.tags(types.SoundId)) |sound| {
-        if (isBase(sound)) continue;
-        try reportAsset(allocator, &report, cwd, persistent_dir, io, .{
-            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/{s}", .{@tagName(sound)}),
-            .description = oneShotDescription(sound),
-        }, &counts);
-    }
-
-    try report.print(allocator,
-        \\
-        \\## Skill layers (played over the skill-type base on every cast)
-        \\
-    , .{});
-    for (std.meta.tags(types.SkillId)) |skill_id| {
-        const base_name = if (lookups.getSkillDefinition(skill_id)) |definition|
-            @tagName(types.skillTypeBaseSound(definition.skill_type))
-        else
-            "<unknown base>";
-        const description = try std.fmt.allocPrint(allocator, "the {s} skill - plays over {s}", .{ @tagName(skill_id), base_name });
-        try reportAsset(allocator, &report, cwd, persistent_dir, io, .{
-            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/skills/{s}_layer", .{@tagName(skill_id)}),
-            .description = description,
-        }, &counts);
-    }
-
-    try report.print(allocator,
-        \\
-        \\## Button layers (played over button_base_up when the action fires)
-        \\
-        \\Keyboard-triggered actions play the layer alone (no click sounds).
-        \\Skill-slot actions fire their layer on prepare/unprepare only - the
-        \\auto-fire cast plays the full skill cue instead.
-        \\
-        \\NOT listed (deliberately unwired - a dropped layer file would not
-        \\play): the zoom keys + cursor keys (the wheel/mouse paths carry no
-        \\sound; keys shouldn't be noisier), error-scroll ticks,
-        \\`dump_event_log` + `skip_level` (dev tools), `confirm` (the
-        \\simulated tile click plays the move/skill sounds instead).
-        \\
-    , .{});
-    for (std.meta.tags(types.Action)) |action| {
-        if (types.actionSoundUnwired(action)) continue;
-        const note: []const u8 = if (types.actionIsSkillSlot(action))
-            "skill slot - prepare/unprepare feedback (the cast itself plays the skill cue)"
-        else
-            "fires on the button release + the keybind, when the action does something";
-        const description = try std.fmt.allocPrint(allocator, "`{s}` - {s}", .{ @tagName(action), note });
-        try reportAsset(allocator, &report, cwd, persistent_dir, io, .{
-            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/buttons/{s}_layer", .{@tagName(action)}),
-            .description = description,
-        }, &counts);
-    }
-
-    try report.print(allocator,
-        \\
-        \\## Item layers (played over item_base)
-        \\
-    , .{});
-    for (std.meta.tags(types.ItemActionSound)) |item_action| {
-        try reportAsset(allocator, &report, cwd, persistent_dir, io, .{
-            .path = try std.fmt.allocPrint(allocator, "assets/audio/sfx/items/{s}_layer", .{@tagName(item_action)}),
-            .description = itemActionDescription(item_action),
-        }, &counts);
-    }
-
-    try cwd.writeFile(io, .{
-        .sub_path = "sound_report.md",
-        .data = report.items,
-    });
-    std.debug.print(
-        "sound_report.md written: {d} shipped, {d} shadowed, {d} missing\n",
-        .{ counts.shipped, counts.shadowed, counts.missing },
-    );
 }
 
-/// Append one asset row with its resolved status, bumping the counters.
-fn reportAsset(
-    allocator: std.mem.Allocator,
-    report: *std.ArrayList(u8),
-    cwd: std.Io.Dir,
-    persistent_dir: ?std.Io.Dir,
-    io: std.Io,
-    asset: SoundAsset,
-    counts: *ReportCounts,
-) !void {
-    const status = assetStatus(io, cwd, persistent_dir, asset.path);
-    if (status.shipped_ext != null) counts.shipped += 1;
-    if (status.shadowed_ext != null) counts.shadowed += 1;
-    if (status.shipped_ext == null and status.shadowed_ext == null) counts.missing += 1;
-    const status_text = try statusString(allocator, status);
-    try report.print(allocator, "- `{s}` - {s} **[{s}]**\n", .{
-        asset.path,
-        asset.description,
-        status_text,
-    });
+/// Render the machine-readable mirror (std.json, indent_2): the same
+/// collected walk with statuses as clean enums and paths relative to the
+/// repo root. Repo-relative BY DESIGN - the musician's persistent-dir
+/// path differs per machine/OS, and human prose lives in the markdown.
+fn renderJson(allocator: std.mem.Allocator, assets: []const SoundAsset) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    const document = .{
+        .accepted_formats = audio_extensions,
+        .max_music_layers = types.max_music_layers,
+        .assets = assets,
+    };
+    try std.json.Stringify.value(document, .{ .whitespace = .indent_2 }, &out.writer);
+    try out.writer.writeByte('\n');
+    return out.toOwnedSlice();
+}
+
+/// The runtime play status of a probed asset: a persistent-dir shadow
+/// overrides the shipped file, so `shadowed` wins when both exist.
+fn playStatus(probed: AssetStatus) AssetPlayStatus {
+    if (probed.shadowed_ext != null) return .shadowed;
+    if (probed.shipped_ext != null) return .shipped;
+    return .missing;
 }
 
 /// The report row's status text: `shipped (.ogg)`, `shadowed (.wav)`,
 /// both (shadow wins), or `MISSING (silent)` - the extensions show WHICH
 /// file resolves, since `.wav` and `.ogg` are both accepted.
-fn statusString(allocator: std.mem.Allocator, status: AssetStatus) ![]const u8 {
-    if (status.shipped_ext == null and status.shadowed_ext == null)
+fn statusString(allocator: std.mem.Allocator, asset: SoundAsset) ![]const u8 {
+    if (asset.shipped_ext == null and asset.shadowed_ext == null)
         return "MISSING (silent)";
-    if (status.shipped_ext) |shipped_ext| {
-        if (status.shadowed_ext) |shadowed_ext| {
+    if (asset.shipped_ext) |shipped_ext| {
+        if (asset.shadowed_ext) |shadowed_ext| {
             return std.fmt.allocPrint(
                 allocator,
                 "shipped ({s}) + shadowed ({s}) - shadow wins",
@@ -241,8 +330,49 @@ fn statusString(allocator: std.mem.Allocator, status: AssetStatus) ![]const u8 {
     return std.fmt.allocPrint(
         allocator,
         "shadowed ({s})",
-        .{status.shadowed_ext.?},
+        .{asset.shadowed_ext.?},
     );
+}
+
+/// The markdown section heading text per category.
+fn markdownSectionTitle(category: SoundCategory) []const u8 {
+    return switch (category) {
+        .music => "Music (looping streams)",
+        .base => "Bases (the category layer of a layered cue)",
+        .one_shot => "One-shot event sounds (played alone, no layer)",
+        .skill_layer => "Skill layers (played over the skill-type base on every cast)",
+        .button_layer => "Button layers (played over button_base_up when the action fires)",
+        .item_layer => "Item layers (played over item_base)",
+    };
+}
+
+/// The per-section prose between heading and rows (null = none). Each
+/// non-null result opens with a blank line after the heading and ends
+/// with a single newline - rows follow directly.
+fn markdownSectionProse(allocator: std.mem.Allocator, category: SoundCategory) !?[]const u8 {
+    return switch (category) {
+        .music => try std.fmt.allocPrint(allocator,
+            \\
+            \\One layer fades in per aggro'd enemy (~1s crossfade), in order -
+            \\write as many as you like, up to {d}. ALL stems (base included)
+            \\must be identical-length, sample-aligned loops (one DAW session).
+            \\
+        , .{types.max_music_layers}),
+        .button_layer =>
+        \\
+        \\Keyboard-triggered actions play the layer alone (no click sounds).
+        \\Skill-slot actions fire their layer on prepare/unprepare only - the
+        \\auto-fire cast plays the full skill cue instead.
+        \\
+        \\NOT listed (deliberately unwired - a dropped layer file would not
+        \\play): the zoom keys + cursor keys (the wheel/mouse paths carry no
+        \\sound; keys shouldn't be noisier), error-scroll ticks,
+        \\`dump_event_log` + `skip_level` (dev tools), `confirm` (the
+        \\simulated tile click plays the move/skill sounds instead).
+        \\
+        ,
+        else => null,
+    };
 }
 
 /// Probe each source for `path_without_extension` in the runtime lookup
