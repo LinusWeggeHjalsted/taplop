@@ -25,6 +25,17 @@ Test by running `zig build run` and clicking through.
       consumption layer for outcome-gated cases (the design note in
       types.zig's applyAction already names this class). Leaving it: the
       cases are rare + the fix touches the audio choke point.
+- **Editor wheel regions silently consume no-op notches (session
+      reflection, small UX paper cut)** - the level-tab strip and the
+      palette-window wheel arms in the `handleAnytimeInput` scroll chain
+      swallow the wheel even when their content does NOT overflow (no
+      scroll possible, and no fallthrough to zoom either - a dead wheel
+      over those strips; likely why the editor's horizontal scrolling
+      went unnoticed: hovering the tab strip on a small mission eats
+      notches). Fix shape: a region arm that cannot act should fall
+      through to the next arm (zoom) instead of consuming - the chain's
+      per-arm clamps make this a `if (can_scroll) act else fallthrough`
+      tweak per arm.
 - **Record-time legality trap: promote to release builds** - the trap
       (`recordEvent` runs `validatePlayerAction` on every recorded
       player action) is live in DEV builds only; the staged plan (DONE.md,
@@ -817,10 +828,24 @@ Done items in DONE.md. Open:
       button (web's Export Game shifts every y) - a carried-over
       coordinate misfires, and the one-command-per-frame read-ahead
       makes the failure confusing rather than loud (cost several
-      debugging rounds this session). A `click_action <name>` (or
-      reported-index) verb resolved against the interactive surfaces
-      kills the class; the AGENTS rule ("fresh report, then click") is
-      the manual half, this is the mechanism.
+      debugging rounds this session; hit AGAIN in the material-number
+      session - a carried native New Game coordinate silently missed on
+      web, one wasted drive round - the motivation is now empirical
+      twice). A `click_action <name>` (or reported-index) verb resolved
+      against the interactive surfaces kills the class; the AGENTS rule
+      ("fresh report, then click") is the manual half, this is the
+      mechanism.
+- **A `scripts/drive.sh` that rebuilds before driving (session
+      reflection, the documented trap's second recorded instance)**: the
+      AGENTS "rebuild before driving" warning is prose, and prose did
+      not stop the material-number session from driving a STALE exe
+      after test-only edits (the drive "verified" code the binary did
+      not contain; one wasted debugging round on anims that "never
+      queue"). The `test.sh` pattern applied to drives: a wrapper that
+      runs `zig build` then pipes the script into the exe (with the
+      scratch-dir + timeout rules baked in), making the habit
+      structural. Bonus: it can assert the exe mtime is newer than the
+      newest src change, catching the class outright.
 - **A minimal-campaign fixture helper for campaign tests (session
       reflection)**: campaign-editor tests keep re-learning the same
       fixture shapes - seed the campaign at its CANONICAL dir name or
@@ -855,7 +880,9 @@ Done items in DONE.md. Open:
       machinery). Defer until the VFS / online-acquisition seam or the
       campaign editor save path is open anyway.
 - **Generated ui.zig facade (the session-reflection catch).** The facade
-      is a ~200-line HAND-maintained re-export list duplicating every ui/
+      is a ~200-line HAND-maintained re-export list (grew ~7 more manual
+      lines in the material-number + horizontal-scroll sessions, each a
+      compile-then-facade round trip) duplicating every ui/
       file's pub surface - exactly the "hand-maintained duplicate of
       machine-derivable facts" AGENTS' own rule warns about. The compiler
       catches both drift directions loudly (missing re-export breaks the

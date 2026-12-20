@@ -5681,6 +5681,20 @@ the game cheating):
   handlers are intentional invariant assertions (those events only run in a
   level; the event stack is cleared on screen transition). Prefer fail-fast
   over silently returning, which would hide the logic bug the unwrap catches
+- **Derive in the callee, don't compute in the caller (raw bools across
+  module boundaries are untestable wiring).** When a function's behavior
+  forks on a state fact the callee could read itself
+  (`stampPendingAnims`'s panel-open purge), resist the tempting
+  `some_flag: bool` parameter: the caller must COMPUTE the fact, and a
+  wrong computation (the material-number session shipped
+  `!isMiddlePanelOpen(.inventory)` as "anchor open" - inverted, so an
+  open panel purged its own anims) survives every unit test of the
+  method, because tests call the method with correct arguments - the
+  call-site wiring is only exercised live (the console-drive caught
+  it). Prefer passing the state the fact derives from, or letting the
+  callee read its own module's state, so there is nothing at the
+  boundary to invert - the "correct-method / wrong-caller" split; see
+  DONE → "Material-number anims" for the debugging chain.
 
 ### Modal overlays (pause + shield pattern)
 
