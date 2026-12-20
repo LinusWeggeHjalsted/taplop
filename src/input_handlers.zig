@@ -5471,7 +5471,13 @@ pub fn handleIdleInput(
 
                     // Mouse path: a tile click on a highlighted (valid) tile
                     // fires the prepared skill at that tile. Mirrors how
-                    // player_move consumes tile_clicked.
+                    // player_move consumes tile_clicked. The shared bar +
+                    // cooldown gate (the same one the slot press and the
+                    // replay validator ride) keeps a stale prepared skill
+                    // - one whose preparation outlived a bar change or
+                    // cooldown start - from recording a use replay would
+                    // reject; dropped silently, the slot press's
+                    // convention.
                     if (idle.tile_clicked) |clicked_position| {
                         if (level.prepared_skill) |skill_id| {
                             var is_valid = false;
@@ -5482,7 +5488,9 @@ pub fn handleIdleInput(
                                 }
                             }
                             if (is_valid) {
-                                if (lookups.getSkillDefinition(skill_id) != null) {
+                                if (lookups.getSkillDefinition(skill_id) != null and
+                                    history.skillOnBarAndOffCooldown(level.entities[0], skill_id))
+                                {
                                     event_push.pushPlayerSkillUse(current, skill_id, clicked_position, allocator);
                                 }
                             }
@@ -7280,6 +7288,72 @@ test "attack-phase slot press on the prepared skill unprepares it" {
     try std.testing.expect(history.undo(event_handlers.processEvent));
     try std.testing.expectEqual(types.SkillId.flash_strike, history.current_state.level.?.prepared_skill.?);
     try std.testing.expectEqual(@as(usize, 2), history.current_state.level.?.highlighted_tiles.len);
+}
+
+test "prepared-skill tile-click confirm fires the use on a highlighted tile" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var history = preparedSkillToggleHistory(&backing, .flash_strike);
+    @import("test_harness.zig").runToIdle(&history);
+
+    // Positive control for the staleness tests below: the skill is on the
+    // bar (utility slot 4), off cooldown, prepared, and (1,0) is
+    // highlighted - the click records the use.
+    handleIdleInput(&history, .{ .tile_clicked = .{ .x = 1, .y = 0 } }, .{});
+    try std.testing.expectEqual(@as(usize, 1), history.current_state.event_stack.len);
+    try std.testing.expect(history.current_state.event_stack[0].player_input_event == .player_use_skill);
+    @import("test_harness.zig").runToIdle(&history);
+}
+
+test "prepared-skill tile-click confirm drops the use when the skill is on cooldown" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var harness = @import("test_harness.zig").Harness.init(backing.allocator());
+
+    // The toggle fixture's shape, with the prepared skill already on
+    // cooldown - the staleness shape (the preparation outlived a cooldown
+    // start; the undo-mangle crash class, a bookkeeping bug away from
+    // live). Level entities are []const through the level, so the
+    // cooldown is baked into the fixture entity.
+    var player = types.Entity{
+        .name = "Player",
+        .position = .{ .x = 0, .y = 0 },
+        .team = 0,
+        .equipped_utility_skills = .{ .flash_strike, null, null, null, null },
+    };
+    player.skill_cooldowns.set(.flash_strike, 2);
+    const entities = [_]types.Entity{player};
+    const tiles = [_]types.Vector2{ .{ .x = 1, .y = 0 }, .{ .x = 0, .y = 1 } };
+    var history = harness.newHistory(@import("test_harness.zig").levelStateWithEntities(
+        backing.allocator(),
+        &entities,
+        &tiles,
+    ));
+    history.current_state.level.?.turn_phase = .player_attack;
+    history.current_state.level.?.prepared_skill = .flash_strike;
+    history.current_state.level.?.highlighted_tiles = &tiles;
+    history.session.tile_cursor = null;
+    @import("test_harness.zig").runToIdle(&history);
+
+    // The click must NOT record a use the replay validator would reject;
+    // dropped silently, the slot press's convention.
+    handleIdleInput(&history, .{ .tile_clicked = .{ .x = 1, .y = 0 } }, .{});
+    try std.testing.expectEqual(@as(usize, 0), history.current_state.event_stack.len);
+}
+
+test "prepared-skill tile-click confirm drops the use when the skill is off the bar" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+
+    // The other staleness half: a prepared Slice with only Flash Strike
+    // equipped - the preparation outlived a bar change. Slice's skill
+    // definition exists, so the bar/cooldown gate is the only condition
+    // that drops it.
+    var history = preparedSkillToggleHistory(&backing, .slice);
+    @import("test_harness.zig").runToIdle(&history);
+
+    handleIdleInput(&history, .{ .tile_clicked = .{ .x = 1, .y = 0 } }, .{});
+    try std.testing.expectEqual(@as(usize, 0), history.current_state.event_stack.len);
 }
 
 test "hub exit click resolves the destination through the campaign edge table (dangling passes null)" {

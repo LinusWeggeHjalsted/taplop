@@ -464,6 +464,7 @@ working rules).
 - [Weapon swap's default bind - the Backquote key (the ½ position on Nordic layouts) + the mac ISO overlay](#weapon-swaps-default-bind---the-backquote-key-the-½-position-on-nordic-layouts--the-mac-iso-overlay)
 - [Material-number anims - the tweened wallet-change labels next to the inventory sidebar](#material-number-anims---the-tweened-wallet-change-labels-next-to-the-inventory-sidebar)
 - [Middle-panel horizontal scroll - shift+wheel + the view-published max + the strip scrollbar](#middle-panel-horizontal-scroll---shiftwheel--the-view-published-max--the-strip-scrollbar)
+- [Prepared-skill tile-click confirm rides the shared bar + cooldown gate (live/replay asymmetry closed)](#prepared-skill-tile-click-confirm-rides-the-shared-bar--cooldown-gate-livereplay-asymmetry-closed)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26250,3 +26251,39 @@ delta with the game's own held-key tracking (the pre-swap worry
 cleared live). A screenshot of the scrolled strip + scrollbar:
 ~/.firefox-mcp/output/screenshot-2026-12-20T18-26-18-925Z.png (from
 the web drive).
+
+## Prepared-skill tile-click confirm rides the shared bar + cooldown gate (live/replay asymmetry closed)
+
+The undo-mangle investigation's exonerated residue: the tile-click
+confirm path (a click on a highlighted tile firing the prepared skill)
+pushed `player_use_skill` with only a skill-definition lookup - no
+on-bar, no off-cooldown check. The slot press was gated twice over
+(`resolveSkillSlotAction`: bar slot lookup + cooldown read), and the
+replay validator rejects a stale use (`validatePlayerAction` →
+`validateSkillOnBarAndOffCooldown`), so replay was STRICTER than live at
+that one seam: a stale `prepared_skill` (its preparation outliving a bar
+change or cooldown start - one bookkeeping bug away, the undo-mangle
+crash's exact shape) would record fine live and poison the log at that
+index on replay. In dev builds the record-time legality trap catches it
+at recording; the fix closes the gap at the source so the planned
+promotion to release builds inherits a clean seam.
+
+- **The gate** (state.zig): `skillOnBarAndOffCooldown` made `pub` - the
+  one shared gate behind both live input sites (the slot press via
+  `resolveSkillSlotAction` + the tile-click confirm) and the replay
+  validator, one definition so live and replay cannot drift. Its doc
+  comment now names both live sites.
+- **The confirm site** (input_handlers.zig, the player_attack
+  tile_clicked arm): the gate joins the definition lookup as a
+  conjunction before `pushPlayerSkillUse`; a failed gate drops the click
+  silently - the slot press's convention (a stale preparation is
+  degenerate state; the click doing nothing is recoverable, and nothing
+  illegal gets recorded).
+- Tests: 1176 (was 1173) - input_handlers.zig, beside the toggle tests:
+  a positive control (legal prepared skill + highlighted tile click →
+  the use lands on the stack), the on-cooldown staleness half (fixture
+  entity built with the cooldown set - level entities are `[]const`,
+  so it is baked in, not mutated in place), and the off-bar half (a
+  prepared Slice against a Flash-Strike-only bar; Slice's definition
+  exists, so the bar check is the only condition dropping it). The TODO
+  line deleted in this commit (the lifecycle rule).

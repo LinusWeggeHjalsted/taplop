@@ -3374,9 +3374,11 @@ pub const GameStateHistory = struct {
     }
 
     /// The skill must be currently equipped in one of the player's 8 skill
-    /// bar slots and off cooldown. Matches the live input gate in
-    /// `resolveSkillSlotAction`.
-    fn skillOnBarAndOffCooldown(self: *GameStateHistory, player: types.Entity, skill_id: types.SkillId) bool {
+    /// bar slots and off cooldown. The one shared gate behind both live
+    /// input sites (the slot press via `resolveSkillSlotAction` + the
+    /// prepared-skill tile-click confirm in `handleIdleInput`) and the
+    /// replay validator - one definition, so live and replay cannot drift.
+    pub fn skillOnBarAndOffCooldown(self: *GameStateHistory, player: types.Entity, skill_id: types.SkillId) bool {
         const slots = player.collectSkillSlots(self.weapon_type_definitions);
         var on_bar = false;
         for (slots) |maybe| {
