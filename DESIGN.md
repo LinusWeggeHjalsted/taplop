@@ -1795,15 +1795,23 @@ that true (`src/session_log_bundle.zig`):
   unpacks the action's own number (the payload channel exists only when
   the action does NOT encode the identity; the Digit bridges differ by
   mapping a DIFFERENT keyboard action onto the click action + payload).
-- **macOS: Command reports as the Control ids.** Mac convention is Command
-  for app shortcuts, so on macos targets the backend key table maps
+- **macOS: Command reports as the Control ids; the ISO section key
+  reports as Backquote.** Mac convention is Command for app shortcuts, so
+  on macos targets the backend key table maps
   `left_super`/`right_super` to `ControlLeft`/`ControlRight`
   (`mac_key_mappings` in src/raylib/input_poll.zig, comptime-gated): every
   `ControlLeft` binding fires on Cmd, and physical ctrl keys keep working.
-  The ids flowing into `translateInput` stay platform-agnostic (one
-  binding set ships for all platforms in `data/default_settings.txt`);
-  the convention lives at the backend key table, the same site that owns
-  physical-key → id mapping.
+  The same table also maps the ISO section key (the key left of Digit1 on
+  European keyboards - ½/§ on Nordic layouts) to the `Backquote` id:
+  GLFW reports it as `GLFW_KEY_WORLD_1` (161), a code the raylib
+  `KeyboardKey` enum lacks, so without the row the Backquote position
+  (default bind of `swap_weapons`) is invisible on ISO mac keyboards -
+  every other platform maps that physical position to `.grave` (XKB key
+  names on X11, evdev codes on Wayland, scancodes on Windows), so the
+  overlay row is mac-only. The ids flowing into `translateInput` stay
+  platform-agnostic (one binding set ships for all platforms in
+  `data/default_settings.txt`); the conventions live at the backend key
+  table, the same site that owns physical-key → id mapping.
 - **Binding modifier match is subset, not exact.** A binding's modifiers are
   REQUIREMENTS, not an exact match: a plain binding fires regardless of held
   modifiers (so ctrl+key works for any plain-bound action - e.g. ctrl+Space

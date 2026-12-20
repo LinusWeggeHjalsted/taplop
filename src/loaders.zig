@@ -6806,6 +6806,40 @@ test "data/default_settings.txt binds ctrl+L to dump_event_log" {
     try std.testing.expect(found);
 }
 
+test "data/default_settings.txt binds Backquote to swap_weapons" {
+    const allocator = std.testing.allocator;
+    var threaded_io = std.Io.Threaded.init(allocator, .{});
+    defer threaded_io.deinit();
+    const io = threaded_io.io();
+    const file_source = FileSource.init(io, std.Io.Dir.cwd());
+
+    const parsed = try parseConfigFileFromPath(
+        &file_source,
+        "data/default_settings.txt",
+        allocator,
+        &settings_sections,
+    );
+    defer allocator.free(parsed.raw_text);
+    defer freeParsedSections(parsed.sections, allocator);
+
+    const settings = try loadSettings(parsed.sections, allocator, null, null);
+    defer freeSettings(settings, allocator);
+
+    var found = false;
+    for (settings.input_bindings) |binding| {
+        if (binding.action == .swap_weapons) {
+            found = true;
+            try std.testing.expect(!binding.modifiers.ctrl);
+            try std.testing.expect(!binding.modifiers.shift);
+            switch (binding.input) {
+                .key => |key| try std.testing.expectEqualStrings("Backquote", key),
+                else => return error.TestUnexpectedResult,
+            }
+        }
+    }
+    try std.testing.expect(found);
+}
+
 /// Test helper: build an owned `[]InputBinding` (duped input names) so a
 /// base Settings can be freed with `freeSettings` under `testing.allocator`.
 fn testOwnedBindings(

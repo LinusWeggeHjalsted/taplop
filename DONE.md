@@ -461,6 +461,7 @@ working rules).
 - [Campaign identity: official-origin saves COPY, keeping the identity (the D-keep settle)](#campaign-identity-official-origin-saves-copy-keeping-the-identity-the-d-keep-settle)
 - [Custom missions: the dream-guide's middle panel (slice 1 - the surface)](#custom-missions-the-dream-guides-middle-panel-slice-1---the-surface)
 - [Custom missions: the dream-guide middle panel (slice 2 - the start flow)](#custom-missions-the-dream-guide-middle-panel-slice-2---the-start-flow)
+- [Weapon swap's default bind - the Backquote key (the ½ position on Nordic layouts) + the mac ISO overlay](#weapon-swaps-default-bind---the-backquote-key-the-½-position-on-nordic-layouts--the-mac-iso-overlay)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26064,3 +26065,48 @@ missions render as rows (newest first), the row click launches the
 persistent-dir mission with end_hub null, and Exit Mission returns to
 the launching hub - the full round trip. The remainder (full-screen
 overlay surface, online/import tabs) stays in TODO → Content Loading.
+
+## Weapon swap's default bind - the Backquote key (the ½ position on Nordic layouts) + the mac ISO overlay
+
+`swap_weapons` shipped as a wired action with NO default binding (bindable
+via the keybinds-tab capture, but inert out of the box). The settle: the
+default is the physical key left of Digit1 - ½/§ on Nordic layouts - whose
+W3C code id is `Backquote`.
+
+**Why that id is safe cross-platform** (verified against the bundled
+GLFW/raylib sources, not assumed): every raylib platform maps the PHYSICAL
+key-left-of-1 position to `KEY_GRAVE`, which the backend key table already
+maps to the `Backquote` id - X11 via XKB key NAMES (`"TLDE"` - positional,
+layout-independent, confirmed against the dev box's `dk pc105`), Wayland
+via evdev code 41, Windows via the scancode-0x029 fallback table, and web
+via browsers' positional `event.code` (emscripten's glfw.js maps
+`Backquote` -> GLFW key 96). The ONE gap: macOS + an ISO keyboard, where
+GLFW reports the position as `GLFW_KEY_WORLD_1` (161) - a code the raylib
+KeyboardKey enum lacks - making the key invisible. Fixed with a third
+`mac_key_mappings` row (`@enumFromInt(161)` -> `Backquote`), the same
+convention site as Command-as-Control (both mac-only id overlays documented
+in DESIGN → Input's macOS bullet, extended here).
+
+**The land:**
+- `data/default_settings.txt`: the binding row (`Backquote` ->
+  `swap_weapons`, context `game`, plain - no modifiers; placed with the
+  other in-game quick keys after the skill slots).
+- `src/raylib/input_poll.zig`: the mac overlay row + the doc-comment
+  sweep naming both mac conventions.
+- `DESIGN.md` → Input: the macOS bullet now covers the ISO section key.
+- `src/loaders.zig`: a sibling of the ctrl+L default-bind test pinning the
+  shipped row (loads the real file, asserts id + no modifiers).
+
+Text-field safety was checked by design, not new code: while a text field
+is focused ALL action translation is suppressed (DESIGN → UI Framework →
+Text input widget), so pressing ½ while editing an inspector name field
+inserts the character and never fires the swap.
+
+Tests: 1166 (was 1165) - the loader test above; the shipped-file
+content-validation test covers the new row automatically (binding conflict
+lint + producible-id check). Console-drive verification (native, scratch
+dir): New Game -> hub, then `press Backquote` swaps Starter Sword <->
+Starter Shield (the full binding -> translateInput -> applyAction ->
+swap_hands chain; the raw OS poll row is the one link a console press
+bypasses - its platform behavior is the source-verified matrix above, and
+the author's real ½ keypress is the final native confirmation).

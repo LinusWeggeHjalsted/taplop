@@ -23,8 +23,9 @@ const KeyMapping = struct {
 
 const shared_key_mappings = [_]KeyMapping{
     // The FULL W3C KeyboardEvent.code id set raylib can report - the whole
-    // raylib KeyboardKey enum except the super keys (mac-only, mapped to
-    // the Control ids in mac_key_mappings - see its comment). The ids match
+    // raylib KeyboardKey enum except the super keys and GLFW's world keys
+    // (both mac-only, mapped to the Control/Backquote ids in
+    // mac_key_mappings - see its comment). The ids match
     // the W3C code names (KeyZ, Digit1, BracketLeft, NumpadEnter, ...) so a
     // binding in data/default_settings.txt or a captured rebind can name
     // ANY physical key without a backend edit. Unbound-but-mapped keys
@@ -153,7 +154,8 @@ const shared_key_mappings = [_]KeyMapping{
 // Uniqueness guard: a duplicated key or id in the table would silently
 // shadow one binding id with another's events (each entry is polled
 // independently). Comptime - the whole table is checked at compile time;
-// the mac overlay is excluded (it intentionally reuses Control ids).
+// the mac overlay is excluded (it intentionally reuses the Control and
+// Backquote ids - different raw keys, same ids).
 comptime {
     @setEvalBranchQuota(20_000);
     for (shared_key_mappings, 0..) |mapping, index| {
@@ -209,17 +211,26 @@ comptime {
     }
 }
 
-/// raylib keys mapped to the game's binding ids on macOS only. Mac
-/// convention is Command for app shortcuts, so the super keys report as the
-/// Control ids - every `ControlLeft` binding (undo, save, select-all, ...)
-/// fires on Cmd, and the physical ctrl keys keep working too. The ids
-/// flowing into translateInput stay platform-agnostic (settings files ship
-/// one binding set for all platforms); the convention lives HERE, at the
-/// backend key table. Held-key tracking is per-id, so holding Cmd + left
-/// ctrl and releasing one drops the modifier early - an irrelevant corner.
+/// raylib keys mapped to the game's binding ids on macOS only. Two
+/// conventions live here - both at the backend key table so the ids flowing
+/// into translateInput stay platform-agnostic (settings files ship one
+/// binding set for all platforms):
+/// - Mac convention is Command for app shortcuts, so the super keys report
+///   as the Control ids - every `ControlLeft` binding (undo, save,
+///   select-all, ...) fires on Cmd, and the physical ctrl keys keep working
+///   too. Held-key tracking is per-id, so holding Cmd + left ctrl and
+///   releasing one drops the modifier early - an irrelevant corner.
+/// - The ISO section key (the physical key left of Digit1 on European
+///   keyboards - ½/§ on Nordic layouts) reports as GLFW_KEY_WORLD_1 (161),
+///   which the raylib KeyboardKey enum lacks, so without a row the
+///   Backquote position is INVISIBLE on ISO mac keyboards (ANSI macs hit
+///   the shared `.grave` row). Every other platform maps that physical
+///   position to `.grave` (XKB key names on X11, evdev codes on Wayland,
+///   scancodes on Windows), so this row is mac-only.
 const mac_key_mappings = [_]KeyMapping{
     .{ .key = .left_super, .id = "ControlLeft" },
     .{ .key = .right_super, .id = "ControlRight" },
+    .{ .key = @fromBackingInt(@intCast(161)), .id = "Backquote" },
 };
 
 /// The full key table for this target: the shared mappings plus, on macOS,

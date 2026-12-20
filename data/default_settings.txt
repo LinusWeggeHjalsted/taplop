@@ -210,6 +210,11 @@ action skill_slot_8
 context game
 
 input_type key
+input_name Backquote
+action swap_weapons
+context game
+
+input_type key
 input_name ArrowUp
 action move_cursor_up
 context game
