@@ -143,6 +143,19 @@ pub const small_button_background_sprite_id: []const u8 = "ui/button_background_
 /// rings it with the theme lightest. Callers emit the 9-slice panel
 /// background first, then this, then position body elements within the
 /// returned content bounds.
+/// The content rect below a middle panel's header strip - the region
+/// `emitPanelHeader` leaves for the panel's body. pub: the inventory
+/// material-sidebar geometry (and the material-number anims anchored to
+/// it) shares it so the header subtraction can't drift between sites.
+pub fn panelContentRect(bounds: Rectangle) Rectangle {
+    return .{
+        .x = bounds.x,
+        .y = bounds.y + middle_panel_header_height,
+        .width = bounds.width,
+        .height = bounds.height - middle_panel_header_height,
+    };
+}
+
 pub fn emitPanelHeader(
     elements: *UiElementList,
     allocator: std.mem.Allocator,
@@ -170,12 +183,7 @@ pub fn emitPanelHeader(
         .height = close_button_size,
         .action = close_action,
     } });
-    return .{
-        .x = bounds.x,
-        .y = bounds.y + middle_panel_header_height,
-        .width = bounds.width,
-        .height = bounds.height - middle_panel_header_height,
-    };
+    return panelContentRect(bounds);
 }
 
 /// Emit a layered icon button: a background sprite (carries the action,
@@ -486,6 +494,15 @@ pub const material_kinds = [_]MaterialKind{
     .{ .sprite_id = "ui/material_cloth", .color_index = 2, .name = "Cloth" },
     .{ .sprite_id = "ui/material_knowledge", .color_index = 0, .name = "Knowledge" },
 };
+
+// The display table and the canonical kind count must stay in lockstep -
+// the material-number anim kind indexes and the stagger array size off the
+// count, so a kind added to `types.MaterialType`/`Materials` without a
+// table row (or vice versa) is a bug caught here, not at runtime.
+comptime {
+    if (material_kinds.len != types.material_kind_count)
+        @compileError("emit.material_kinds out of sync with types.material_kind_count");
+}
 
 /// Read the count for `kind_index` out of `materials`. pub: the material
 /// sidebar + the vendor panel's cost display both walk `material_kinds`.

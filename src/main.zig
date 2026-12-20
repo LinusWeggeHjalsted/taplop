@@ -37,10 +37,6 @@ const test_harness = @import("test_harness.zig");
 
 const GameState = state.GameState;
 
-/// Per-entity stagger gap for number anims (damage/heal): a same-entity
-/// multi-hit in one drain spaces its numbers this far apart so they don't
-/// overlap (e.g. Bash's attack+collision). 0.125s. See DESIGN → Animation.
-const number_stagger_gap_microseconds: u64 = 125_000;
 const GameStateHistory = state.GameStateHistory;
 const Event = events.Event;
 const MetaEvent = events.MetaEvent;
@@ -812,45 +808,16 @@ pub fn frame(backend: anytype, frame_state: *FrameState) void {
 
     // Drain queued one-shot anims: stamp `end_clock` from the live animation
     // clock and move them into `active_anims`, where `view()` gates them by
-    // event index + time. Handlers push gated `!replaying` (same as sounds);
-    // the clock is read HERE, not in handlers, so the replay-purity invariant
-    // holds (handlers never touch wall-clock). See DESIGN → Animation.
-    const pending_anims = history.session.drainPendingAnims();
-    for (pending_anims) |anim| {
-        // Number anims are per-entity staggered (0.125s gap) so same-entity
-        // multi-hits in one drain don't overlap; other anims start immediately.
-        // `start_clock` is when the anim begins visibly advancing; `end_clock`
-        // is `start_clock + duration_us`. The clock is read HERE, not in
-        // handlers, so the replay-purity invariant holds. See DESIGN →
-        // Animation.
-        const start_clock: u64 = switch (anim.kind) {
-            .damage_number => |info| blk: {
-                const stagger_gap: u64 = number_stagger_gap_microseconds;
-                const earliest = history.session.animation_clock;
-                const last = history.session.last_number_start_by_entity.get(info.entity_index) orelse 0;
-                const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
-                history.session.last_number_start_by_entity.put(history.backing_allocator, info.entity_index, s) catch
-                    @panic("failed to update number stagger map");
-                break :blk s;
-            },
-            .heal_number => |info| blk: {
-                const stagger_gap: u64 = number_stagger_gap_microseconds;
-                const earliest = history.session.animation_clock;
-                const last = history.session.last_number_start_by_entity.get(info.entity_index) orelse 0;
-                const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
-                history.session.last_number_start_by_entity.put(history.backing_allocator, info.entity_index, s) catch
-                    @panic("failed to update number stagger map");
-                break :blk s;
-            },
-            else => history.session.animation_clock,
-        };
-        history.session.active_anims.append(history.backing_allocator, .{
-            .event_index = anim.event_index,
-            .kind = anim.kind,
-            .start_clock = start_clock,
-            .end_clock = start_clock + anim.duration_us,
-        }) catch @panic("failed to activate anim");
-    }
+    // event index + time. Number anims stagger per-entity / per-kind, and
+    // material-number anims PURGE when the inventory panel (their anchor)
+    // isn't open. Handlers push gated `!replaying` (same as sounds); the
+    // clock is read HERE, not in handlers, so the replay-purity invariant
+    // holds. The whole step lives on SessionState so it is headless-testable
+    // (frame() is backend-typed). See DESIGN → Animation.
+    history.session.stampPendingAnims(
+        history.backing_allocator,
+        history.current_state.ui_surfaces.isMiddlePanelOpen(.inventory),
+    );
 
     // Camera-pan persistence: if the player's tile changed this frame (a
     // move event in the drain or a click-to-move in the idle update), HOLD

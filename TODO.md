@@ -292,6 +292,13 @@ tuning, drops-as-pre-bought-rungs, the vendor panel + display
 settles). The retired wealth-gap/frontier/α model was fully replaced
 (DONE.md, "gear upgrading: the cost-curve rework"). Remaining:
 
+- [ ] **The vendor panel shows no wallet readout** (surfaced by the
+      material-number anims session): the upgrade view prices rungs
+      (red when unaffordable) but the player's own material counts are
+      only visible with the inventory panel ALSO open - shopping with just
+      the vendor open means inferring the wallet from affordability. A
+      wallet row (the `emitMaterialIcons` recipe, horizontal) in the
+      upgrade view is the shape; lands as its own small slice.
 - [ ] audit report script (the sound_report.sh pattern): demand curve per
       wallet vs W(m), per-stat-multiplier re-solve + emit, end-state
       residual - audits with zero boss drops today, re-audits when the

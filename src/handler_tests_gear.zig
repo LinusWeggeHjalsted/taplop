@@ -324,6 +324,28 @@ test "salvage_item: valid item is removed and materials increase by its salvage 
     var after = before;
     after.add(expected);
     try testing.expectEqual(after, history.current_state.player_data.materials);
+
+    // The material-number anims mirror the salvage value: one per nonzero
+    // kind, gains positive (the side-effect queue next to the cue - see
+    // DESIGN → Animation).
+    var expected_anim_count: usize = 0;
+    for (0..types.material_kind_count) |kind_index| {
+        const count = ui.materialCount(expected, kind_index);
+        if (count == 0) continue;
+        expected_anim_count += 1;
+        var found = false;
+        for (history.session.pending_anims.items) |anim| {
+            const info = switch (anim.kind) {
+                .material_number => |material_info| material_info,
+                else => continue,
+            };
+            if (info.kind_index != kind_index) continue;
+            found = true;
+            try testing.expectEqual(@as(i32, @intCast(count)), info.delta);
+        }
+        try testing.expect(found);
+    }
+    try testing.expectEqual(expected_anim_count, history.session.pending_anims.items.len);
 }
 
 // ───────────────────────── player_salvage_inventory_region ─────────────────────────
@@ -908,6 +930,28 @@ test "upgrade_item: gear-slot purchase raises the stat on the entity and spends 
     try testing.expectEqual(types.SoundId.item_base, cue.base);
     try testing.expect(cue.layer != null and cue.layer.? == .item);
     try testing.expectEqual(types.ItemActionSound.upgrade, cue.layer.?.item);
+
+    // The material-number anims mirror the SPEND: one per nonzero kind of
+    // the cost, deltas negative (the salvage test's gain mirror - see
+    // DESIGN → Animation).
+    var expected_anim_count: usize = 0;
+    for (0..types.material_kind_count) |kind_index| {
+        const count = ui.materialCount(cost, kind_index);
+        if (count == 0) continue;
+        expected_anim_count += 1;
+        var found = false;
+        for (history.session.pending_anims.items) |anim| {
+            const info = switch (anim.kind) {
+                .material_number => |material_info| material_info,
+                else => continue,
+            };
+            if (info.kind_index != kind_index) continue;
+            found = true;
+            try testing.expectEqual(-@as(i32, @intCast(count)), info.delta);
+        }
+        try testing.expect(found);
+    }
+    try testing.expectEqual(expected_anim_count, history.session.pending_anims.items.len);
 }
 
 test "upgrade_item: inventory purchase upgrades the carried item in place" {

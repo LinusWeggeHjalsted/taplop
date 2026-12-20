@@ -2959,6 +2959,12 @@ pub const MaterialType = enum {
     knowledge,
 };
 
+/// The number of material kinds - the canonical count behind the kind
+/// tables (the display-order `emit.material_kinds` is comptime-tied to it;
+/// the material-number stagger array sizes off it). Adding a kind bumps
+/// this + the Materials fields + the emit table together.
+pub const material_kind_count: usize = @typeInfo(MaterialType).@"enum".field_names.len;
+
 pub const Materials = struct {
     wood: u32 = 0,
     metal: u32 = 0,
@@ -5162,6 +5168,23 @@ pub const AnimKind = union(enum) {
     /// so the direction is fixed. Triggered by the `heal` event. Shares the
     /// per-entity stagger queue with damage numbers. See DESIGN → Animation.
     heal_number: struct { entity_index: u32, value: u32 },
+    /// Float a material-count change to the right of the inventory
+    /// sidebar's icon for the kind: `+N` when salvaging, `-N` when an
+    /// upgrade purchase spends. `kind_index` indexes
+    /// `emit.material_kinds` (the display-order table the sidebar itself
+    /// walks), so the anim and the icon it floats from share one
+    /// coordinate space. Per-KIND staggered (0.125s) so a multi-salvage
+    /// drain spaces same-kind numbers; different kinds float in parallel.
+    /// UI-anchored, unlike the kinds above: `stampPendingAnims` purges
+    /// (stops + clears) material-number anims when the inventory panel
+    /// isn't open - the anchor is gone, and reopening must not show
+    /// stale numbers. Triggered by the salvage_item / upgrade_item
+    /// handlers, gated `!replaying`. See DESIGN → Animation.
+    material_number: struct {
+        kind_index: u32,
+        /// Signed change: positive = gained, negative = spent.
+        delta: i32,
+    },
 };
 
 /// A pending one-shot anim pushed by an event handler (gated `!replaying`,

@@ -387,6 +387,7 @@ pub fn view(
             font_metrics,
             session,
             current_state,
+            current_event_index,
             active_theme,
             weapon_type_definitions,
             render.upgrade_model,
@@ -1345,6 +1346,7 @@ fn buildMiddlePanels(
     font_metrics: ui.FontMetrics,
     session: *state.SessionState,
     current_state: *const GameState,
+    current_event_index: u32,
     active_theme: types.ActiveColorTheme,
     weapon_type_definitions: *const [weapon_type_count]WeaponTypeDefinition,
     upgrade_model: types.UpgradeModel,
@@ -1352,6 +1354,10 @@ fn buildMiddlePanels(
 ) !void {
     const section = middleSectionRect();
     var cursor_x: i32 = 0;
+    // The inventory panel's bounds when it renders this frame - the anchor
+    // rect for the material-number anims (emitted after the loop so later
+    // panels' backgrounds don't draw over the floating labels).
+    var inventory_bounds: ?types.Rectangle = null;
     for (current_state.ui_surfaces.open_middle_panels) |maybe_panel| {
         const panel_id = maybe_panel orelse continue;
         const panel_width = middlePanelWidth(panel_id, current_state, font_metrics) orelse continue;
@@ -1361,6 +1367,7 @@ fn buildMiddlePanels(
             .width = panel_width,
             .height = ui.middle_panel_height,
         };
+        if (panel_id == .inventory) inventory_bounds = bounds;
         switch (panel_id) {
             .inventory => {
                 // The live inventory rides on the player entity (in-level
@@ -1475,6 +1482,82 @@ fn buildMiddlePanels(
         }
         cursor_x += panel_width + ui.ui_gap;
     }
+
+    // Material-count change numbers (+gain / -spend): emitted AFTER the
+    // panel loop so later panels' opaque backgrounds don't draw over the
+    // labels (the sidebar abuts whatever panel follows, and the labels
+    // drift rightward into it). Only when the inventory renders this
+    // frame - `stampPendingAnims` purges the anims otherwise. See DESIGN
+    // → Animation.
+    if (inventory_bounds) |bounds| {
+        try buildMaterialNumberLabels(
+            elements,
+            allocator,
+            session,
+            current_event_index,
+            bounds,
+        );
+    }
+}
+
+/// The floating `+N` / `-N` labels for material-count changes (salvage
+/// gains / upgrade spends): one outlined text label per active
+/// `material_number` anim, starting at the right edge of the kind's
+/// inventory-sidebar icon and drifting right half a slot with ease-out
+/// (the damage/heal numbers' motion mirrored - the sidebar stacks
+/// vertically, so the free direction is x). Gated exactly like the
+/// world-overlay number anims (triggering event in the projected history,
+/// clock inside the staggered start/end window); gains tint green, spends
+/// red - the tooltip-comparison color family. See DESIGN → Animation.
+fn buildMaterialNumberLabels(
+    elements: *std.ArrayList(ui.UiElement),
+    allocator: std.mem.Allocator,
+    session: *state.SessionState,
+    current_event_index: u32,
+    bounds: types.Rectangle,
+) !void {
+    const icon_origin = ui.inventoryMaterialSidebarOrigin(bounds);
+    for (session.active_anims.items) |anim| {
+        const info = switch (anim.kind) {
+            .material_number => |material_info| material_info,
+            else => continue,
+        };
+        if (anim.event_index >= current_event_index) continue;
+        if (session.animation_clock < anim.start_clock) continue;
+        if (session.animation_clock >= anim.end_clock) continue;
+        // animProgress returns the EASED progress (the damage-number
+        // convention) - no second easing here.
+        const eased = animProgress(anim, session.animation_clock);
+        const travel: i32 = @intFromFloat(
+            @as(f32, @floatFromInt(@divTrunc(ui.inventory_slot_size, 2))) * eased,
+        );
+        const icon_y = icon_origin.y + @as(i32, @intCast(info.kind_index)) * ui.inventory_slot_size;
+        const label = try materialDeltaText(allocator, info.delta);
+        try elements.append(allocator, .{
+            .text_label = .{
+                .text = label,
+                .screen_position = .{
+                    .x = icon_origin.x + ui.inventory_slot_size + ui.ui_gap + travel,
+                    .y = icon_y + @divFloor(ui.inventory_slot_size - number_font_size, 2),
+                },
+                .font_size = number_font_size,
+                // Gains read green, spends red - including the sign glyph.
+                .color = if (info.delta >= 0) ui.positive_color else ui.negative_color,
+                .outlined = true,
+                .blocks_input = false,
+            },
+        });
+    }
+}
+
+/// The label text for a material delta: gains carry an explicit `+`
+/// (damage numbers are unsigned; material changes read by sign - a
+/// spend shows `-N`, a gain `+N`).
+fn materialDeltaText(allocator: std.mem.Allocator, delta: i32) ![]u8 {
+    return if (delta >= 0)
+        std.fmt.allocPrint(allocator, "+{d}", .{delta})
+    else
+        std.fmt.allocPrint(allocator, "{d}", .{delta});
 }
 
 /// Whether the player is dead in the current level (entity 0 health == 0).
@@ -2233,6 +2316,12 @@ fn buildWorldOverlays(
                     },
                 }) catch @panic("failed to append world overlay");
             },
+            // Material numbers are UI-anchored (the inventory sidebar), not
+            // world overlays - they render in buildMiddlePanels' post-panel
+            // pass. Explicit no-op so the world walk stays exhaustive over
+            // AnimKind (the level guard above already returns early outside
+            // a level, but the switch itself must name every variant).
+            .material_number => {},
         }
     }
 
@@ -7427,4 +7516,118 @@ test "the hand-off run's map slot: the campaign return, never the world-map over
         try std.testing.expectEqual(case.close_expected, close_button);
         try std.testing.expectEqual(case.overlay_expected, overlay_button);
     }
+}
+
+test "materialDeltaText: gains carry an explicit +, spends the plain minus" {
+    const allocator = std.testing.allocator;
+    const gain = try materialDeltaText(allocator, 5);
+    defer allocator.free(gain);
+    try std.testing.expectEqualStrings("+5", gain);
+    const spend = try materialDeltaText(allocator, -3);
+    defer allocator.free(spend);
+    try std.testing.expectEqualStrings("-3", spend);
+}
+
+test "buildMaterialNumberLabels: one label per active anim, anchored right of the kind's icon" {
+    const allocator = std.testing.allocator;
+
+    var session: state.SessionState = .{};
+    defer session.active_anims.deinit(allocator);
+
+    // Two material anims inside the clock window (a gain on kind 0 at the
+    // start of its travel, a spend on kind 4 fully traveled), one outside
+    // (elapsed), one not yet started (staggered), one whose triggering
+    // event is not in the projected history (undone), plus a non-material
+    // anim the pass must skip.
+    const in_window: types.ActiveAnim = .{
+        .event_index = 1,
+        .kind = .{ .material_number = .{ .kind_index = 0, .delta = 7 } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+    };
+    const kind_four_spend: types.ActiveAnim = .{
+        .event_index = 1,
+        .kind = .{ .material_number = .{ .kind_index = 4, .delta = -2 } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+    };
+    try session.active_anims.append(allocator, in_window);
+    try session.active_anims.append(allocator, kind_four_spend);
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .material_number = .{ .kind_index = 1, .delta = 1 } },
+        .start_clock = 0,
+        .end_clock = 10, // elapsed at the test's clock below
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .material_number = .{ .kind_index = 2, .delta = 1 } },
+        .start_clock = 250_001, // not yet started at the test's clock
+        .end_clock = 750_000,
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 9, // >= the projected index - undone
+        .kind = .{ .material_number = .{ .kind_index = 3, .delta = 1 } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .damage_number = .{ .entity_index = 0, .value = 5, .direction = .{ .x = 1, .y = 0 } } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+    });
+    session.animation_clock = 250_000;
+
+    var elements: std.ArrayList(ui.UiElement) = .empty;
+    defer elements.deinit(allocator);
+
+    const bounds = types.Rectangle{
+        .x = 100,
+        .y = 200,
+        .width = ui.inventory_panel_width,
+        .height = ui.middle_panel_height,
+    };
+    try buildMaterialNumberLabels(&elements, allocator, &session, 5, bounds);
+
+    try std.testing.expectEqual(@as(usize, 2), elements.items.len);
+    const gain_text = elements.items[0].text_label.text;
+    const spend_text = elements.items[1].text_label.text;
+    defer allocator.free(gain_text);
+    defer allocator.free(spend_text);
+    const gain_label = elements.items[0].text_label;
+    try std.testing.expectEqualStrings("+7", gain_label.text);
+    try std.testing.expectEqual(number_font_size, gain_label.font_size);
+    try std.testing.expect(gain_label.outlined);
+    try std.testing.expect(!gain_label.blocks_input);
+    try std.testing.expectEqual(ui.positive_color, gain_label.color);
+
+    const icon_origin = ui.inventoryMaterialSidebarOrigin(bounds);
+    // Half travel at the midpoint clock: the eased position sits just
+    // right of the icon's edge + gap + half a slot * easeOutCubic(0.5).
+    const eased_half_slot: i32 = @intFromFloat(
+        @as(f32, @floatFromInt(@divTrunc(ui.inventory_slot_size, 2))) * tween.easeOutCubic(0.5),
+    );
+    try std.testing.expectEqual(
+        icon_origin.x + ui.inventory_slot_size + ui.ui_gap + eased_half_slot,
+        gain_label.screen_position.x,
+    );
+    try std.testing.expectEqual(
+        icon_origin.y + @divFloor(ui.inventory_slot_size - number_font_size, 2),
+        gain_label.screen_position.y,
+    );
+
+    // The kind-4 spend: same eased mid-travel x, tinted red, on its own
+    // row (4 slots down the sidebar stack).
+    const spend_label = elements.items[1].text_label;
+    try std.testing.expectEqualStrings("-2", spend_label.text);
+    try std.testing.expectEqual(ui.negative_color, spend_label.color);
+    try std.testing.expectEqual(
+        icon_origin.x + ui.inventory_slot_size + ui.ui_gap + eased_half_slot,
+        spend_label.screen_position.x,
+    );
+    try std.testing.expectEqual(
+        icon_origin.y + 4 * ui.inventory_slot_size + @divFloor(ui.inventory_slot_size - number_font_size, 2),
+        spend_label.screen_position.y,
+    );
 }

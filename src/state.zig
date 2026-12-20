@@ -28,6 +28,13 @@ const deepCopy = deep_copy.deepCopy;
 const deepEqual = deep_copy.deepEqual;
 const firstDiffField = deep_copy.firstDiffField;
 
+/// Stagger gap for number anims, session-relative microseconds: a
+/// same-entity multi-hit in one drain (damage/heal - e.g. Bash's
+/// attack+collision) or a same-kind multi-salvage (material numbers)
+/// spaces its numbers this far apart so they don't overlap. 0.125s.
+/// Read by `stampPendingAnims`. See DESIGN → Animation.
+const number_stagger_gap_microseconds: u64 = 125_000;
+
 // Validation of player-action legality during replay (see `validatePlayerAction`).
 // `lookups` is pulled in lazily through the event_handlers → skills chain at
 // call sites, but importing it here keeps the replay-seam dependency explicit.
@@ -535,6 +542,17 @@ pub const SessionState = struct {
     /// lists. Off the undoable GameState → replay-safe. Backed by
     /// `backing_allocator`. See DESIGN → Animation.
     last_number_start_by_entity: std.AutoHashMapUnmanaged(u32, u64) = .empty,
+    /// Per-kind last material-number start clock (session-relative us), for
+    /// the 0.125s per-kind stagger: a same-kind multi-salvage drain spaces
+    /// its numbers like the per-entity combat-number stagger spaces
+    /// multi-hits. Indexed by `emit.material_kinds` order (the canonical
+    /// `types.material_kind_count` kinds); cleared on screen/world
+    /// transition alongside the anim lists, and reset by
+    /// `stampPendingAnims` when the inventory panel (the anims' anchor)
+    /// closes (purged numbers are gone - a reopen's fresh numbers start
+    /// immediately). Off the undoable GameState → replay-safe. See DESIGN
+    /// → Animation.
+    last_material_number_start_by_kind: [types.material_kind_count]u64 = @splat(0),
 
     /// The button currently under a press (the `Action` it carries), for the
     /// press-then-release click model: the action fires on release over the
@@ -796,6 +814,99 @@ pub const SessionState = struct {
         self.active_anims.clearRetainingCapacity();
         self.pending_anims.clearRetainingCapacity();
         self.last_number_start_by_entity.clearRetainingCapacity();
+        self.last_material_number_start_by_kind = @splat(0);
+    }
+
+    /// Stamp + activate the drained pending anims: `end_clock` from the
+    /// live animation clock, and `start_clock` staggered for number anims
+    /// - per-ENTITY for damage/heal (a same-entity multi-hit in one drain
+    /// doesn't overlap), per-KIND for material numbers (a same-kind
+    /// multi-salvage drain doesn't). The clock is read HERE (the frame
+    /// boundary), never in handlers, so the replay-purity invariant holds
+    /// (handlers never touch wall-clock). Called by `frame()` after the
+    /// update drain.
+    ///
+    /// `material_number_anchor_open` (whether the inventory panel - the
+    /// material numbers' anchor - is open) also PURGES: with the anchor
+    /// gone, material-number anims stop + clear from BOTH lists (not
+    /// merely hide - reopening the panel must not show stale numbers). The
+    /// only anim class with an explicit removal; the coarse screen/world
+    /// transition clear (clearAnims) covers the rest. See DESIGN →
+    /// Animation.
+    pub fn stampPendingAnims(
+        self: *SessionState,
+        allocator: std.mem.Allocator,
+        material_number_anchor_open: bool,
+    ) void {
+        if (!material_number_anchor_open) {
+            // Purge the pending list BEFORE stamping so the activation
+            // below can't resurrect a purged entry (the queue drains into
+            // `anims` and re-appends every entry it sees).
+            var pending_index: usize = 0;
+            while (pending_index < self.pending_anims.items.len) {
+                if (self.pending_anims.items[pending_index].kind == .material_number) {
+                    _ = self.pending_anims.orderedRemove(pending_index);
+                } else {
+                    pending_index += 1;
+                }
+            }
+            var active_index: usize = 0;
+            while (active_index < self.active_anims.items.len) {
+                if (self.active_anims.items[active_index].kind == .material_number) {
+                    _ = self.active_anims.swapRemove(active_index);
+                } else {
+                    active_index += 1;
+                }
+            }
+            // The stagger bookkeeping goes with them: the gap exists to
+            // separate numbers visible TOGETHER, and the purged numbers
+            // are gone - a fresh number after a reopen starts immediately
+            // instead of waiting out an invisible predecessor's slot.
+            self.last_material_number_start_by_kind = @splat(0);
+        }
+        const pending_anims = self.drainPendingAnims();
+        for (pending_anims) |anim| {
+            // Number anims are staggered so same-entity / same-kind numbers
+            // in one drain don't overlap; other anims start immediately.
+            // `start_clock` is when the anim begins visibly advancing;
+            // `end_clock` is `start_clock + duration_us`. See DESIGN →
+            // Animation.
+            const start_clock: u64 = switch (anim.kind) {
+                .damage_number => |info| blk: {
+                    const stagger_gap: u64 = number_stagger_gap_microseconds;
+                    const earliest = self.animation_clock;
+                    const last = self.last_number_start_by_entity.get(info.entity_index) orelse 0;
+                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
+                    self.last_number_start_by_entity.put(allocator, info.entity_index, s) catch
+                        @panic("failed to update number stagger map");
+                    break :blk s;
+                },
+                .heal_number => |info| blk: {
+                    const stagger_gap: u64 = number_stagger_gap_microseconds;
+                    const earliest = self.animation_clock;
+                    const last = self.last_number_start_by_entity.get(info.entity_index) orelse 0;
+                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
+                    self.last_number_start_by_entity.put(allocator, info.entity_index, s) catch
+                        @panic("failed to update number stagger map");
+                    break :blk s;
+                },
+                .material_number => |info| blk: {
+                    const stagger_gap: u64 = number_stagger_gap_microseconds;
+                    const earliest = self.animation_clock;
+                    const last = self.last_material_number_start_by_kind[info.kind_index];
+                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
+                    self.last_material_number_start_by_kind[info.kind_index] = s;
+                    break :blk s;
+                },
+                else => self.animation_clock,
+            };
+            self.active_anims.append(allocator, .{
+                .event_index = anim.event_index,
+                .kind = anim.kind,
+                .start_clock = start_clock,
+                .end_clock = start_clock + anim.duration_us,
+            }) catch @panic("failed to activate anim");
+        }
     }
 
     /// Mark a debounced write as dirty. If a write with the same tag is
@@ -4940,4 +5051,93 @@ test "replay validation: exit to menu records legally from every exit-path scree
         history.current_state.screen = screen;
         history.validatePlayerAction(.{ .player_input_event = .player_exit_to_menu });
     }
+}
+
+test "stampPendingAnims: number anims stagger per entity and per material kind" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var harness = test_harness.Harness.init(backing.allocator());
+    var history = harness.newHistory(null);
+
+    // Same-entity damage numbers stagger 0.125s apart; same-kind material
+    // numbers do too; DIFFERENT targets/kinds start immediately.
+    for ([_]types.AnimKind{
+        .{ .damage_number = .{ .entity_index = 0, .value = 5, .direction = .{ .x = 1, .y = 0 } } },
+        .{ .damage_number = .{ .entity_index = 0, .value = 3, .direction = .{ .x = 1, .y = 0 } } },
+        .{ .damage_number = .{ .entity_index = 1, .value = 2, .direction = .{ .x = 1, .y = 0 } } },
+        .{ .material_number = .{ .kind_index = 0, .delta = 3 } },
+        .{ .material_number = .{ .kind_index = 0, .delta = -1 } },
+        .{ .material_number = .{ .kind_index = 1, .delta = 2 } },
+    }) |kind| {
+        history.session.queueAnim(backing.allocator(), .{
+            .event_index = 0,
+            .kind = kind,
+            .duration_us = 500_000,
+        });
+    }
+    // A nonzero clock (the production shape - the stagger sentinel treats
+    // a stamped start of 0 as "no previous", so at clock 0 the first
+    // same-target pair would not stagger; the session clock is > 0 in any
+    // real drain).
+    history.session.animation_clock = 1_000_000;
+    history.session.stampPendingAnims(backing.allocator(), true);
+
+    const anims = history.session.active_anims.items;
+    try std.testing.expectEqual(@as(usize, 6), anims.len);
+    // Same-entity second hit + same-kind second number stagger 0.125s
+    // past the first; the different entity/kind start at the clock.
+    const clock: u64 = 1_000_000;
+    try std.testing.expectEqual(clock, anims[0].start_clock);
+    try std.testing.expectEqual(clock + number_stagger_gap_microseconds, anims[1].start_clock);
+    try std.testing.expectEqual(clock, anims[2].start_clock);
+    try std.testing.expectEqual(clock, anims[3].start_clock);
+    try std.testing.expectEqual(clock + number_stagger_gap_microseconds, anims[4].start_clock);
+    try std.testing.expectEqual(clock, anims[5].start_clock);
+    // end_clock = start + duration for every anim.
+    for (anims) |anim| {
+        try std.testing.expectEqual(anim.start_clock + 500_000, anim.end_clock);
+    }
+}
+
+test "stampPendingAnims: closed inventory anchor purges material numbers, others stay" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var harness = test_harness.Harness.init(backing.allocator());
+    var history = harness.newHistory(null);
+
+    // A queued material anim + a queued damage anim. The anchor is CLOSED:
+    // the material anim is purged before activation, the damage anim
+    // activates normally.
+    history.session.queueAnim(backing.allocator(), .{
+        .event_index = 0,
+        .kind = .{ .material_number = .{ .kind_index = 0, .delta = 3 } },
+        .duration_us = 500_000,
+    });
+    history.session.queueAnim(backing.allocator(), .{
+        .event_index = 0,
+        .kind = .{ .damage_number = .{ .entity_index = 0, .value = 5, .direction = .{ .x = 1, .y = 0 } } },
+        .duration_us = 500_000,
+    });
+    history.session.stampPendingAnims(backing.allocator(), false);
+    try std.testing.expectEqual(@as(usize, 1), history.session.active_anims.items.len);
+    try std.testing.expect(history.session.active_anims.items[0].kind == .damage_number);
+
+    // Open anchor: a material anim activates - then the panel closes
+    // mid-animation (the next stamp call) and the ACTIVE entry is purged
+    // (stop + clear, not merely hide - reopening shows no stale numbers).
+    history.session.queueAnim(backing.allocator(), .{
+        .event_index = 0,
+        .kind = .{ .material_number = .{ .kind_index = 1, .delta = -2 } },
+        .duration_us = 500_000,
+    });
+    history.session.stampPendingAnims(backing.allocator(), true);
+    try std.testing.expectEqual(@as(usize, 2), history.session.active_anims.items.len);
+    history.session.stampPendingAnims(backing.allocator(), false);
+    try std.testing.expectEqual(@as(usize, 1), history.session.active_anims.items.len);
+    try std.testing.expect(history.session.active_anims.items[0].kind == .damage_number);
+
+    // The stagger bookkeeping resets with the purge, so a reopen + fresh
+    // same-kind number starts immediately rather than inheriting the
+    // pre-close stagger slot.
+    try std.testing.expectEqual(@as(u64, 0), history.session.last_material_number_start_by_kind[1]);
 }

@@ -1127,6 +1127,28 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
     direction is fixed), same easing + outline + tint. Triggered by the
     `heal` handler only when heal is actually applied (a full-health heal
     shows nothing).
+  - **Material number** (500ms): `material_number` kind - the UI-anchored
+    number, the first anim that does NOT render as a world overlay. Floats
+    a signed wallet change (`+N` gained / `-N` spent) horizontally to the
+    right of the inventory sidebar's icon for the kind (the sidebar stacks
+    vertically, so the free direction is x; gains tint green, spends red -
+    the tooltip-comparison color family; same font size + outline as the
+    combat numbers). `kind_index` is the `emit.material_kinds` display
+    order, and the anchor geometry is `inventoryMaterialSidebarOrigin`
+    (panels.zig - the SAME helper the sidebar build uses, so the anim and
+    the icon can't drift). Rendered by a post-panel pass in
+    `buildMiddlePanels`, AFTER every panel so a following panel's opaque
+    background can't draw over the labels. Triggered by the
+    `salvage_item`/`upgrade_item` arms (one anim per nonzero kind of the
+    event's Materials change, queued `!replaying` next to the cue). The
+    one anim class with an EXPLICIT REMOVAL: `stampPendingAnims` purges
+    material numbers from both lists when the inventory panel isn't open
+    - the anchor is gone, and reopening must not show stale numbers (the
+    per-kind stagger bookkeeping resets with the purge, so a fresh
+    number after a reopen starts immediately). Not triggered by the
+    clone-harvest add (the end-of-level harvest column is its own
+    presentation, and it can never co-occur with the open inventory
+    panel).
   - **Aggro indicator** (500ms): `aggro_indicator` kind, shows the
     `world/aggro` sprite (128×128, ported from the Unity project's
     EnemyAggro.png) above the entity's health bar (same placement as the
@@ -1135,11 +1157,14 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
     (gated `!replaying`) - once per entity per level (the handler skips
     already-active entities). Skip dead entities at render time. See
     DESIGN → Animation.
-  - **Per-entity stagger:** number anims share a `last_number_start_by_entity`
-    map on `SessionState`; `frame()` stamps `start_clock =
-    max(animation_clock, last_for_entity + 125ms)` so a same-entity multi-hit
-    in one drain (e.g. Bash's attack+collision) spaces its numbers 0.125s
-    apart instead of overlapping. `ActiveAnim.start_clock` holds the start;
+  - **Per-target stagger:** number anims stagger by their target - damage/
+    heal share the `last_number_start_by_entity` map on `SessionState`,
+    material numbers the `last_material_number_start_by_kind` array (the
+    kind set is fixed, so a plain array beats a map). `stampPendingAnims`
+    (the frame-boundary drain, on SessionState) stamps `start_clock =
+    max(animation_clock, last_for_target + 125ms)` so a same-entity
+    multi-hit in one drain (e.g. Bash's attack+collision) or a same-kind
+    multi-salvage spaces its numbers 0.125s apart instead of overlapping. `ActiveAnim.start_clock` holds the start;
     `view()` gates by `animation_clock >= start_clock` (invisible before
     start) AND `< end_clock`. Non-number anims get `start_clock = end_clock -
     duration` (start immediately). The stagger map clears on screen/world

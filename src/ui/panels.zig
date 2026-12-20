@@ -128,6 +128,19 @@ pub fn gearSlotItem(player: Entity, gear_slot: GearSlot) ?types.Item {
     return player.gearSlotItem(gear_slot);
 }
 
+/// The material sidebar's stack origin (top-left of the first icon) within
+/// the inventory panel's BOUNDS - shared by the sidebar build
+/// (`emitMaterialIcons`) and the material-number anim emission in view()
+/// so the two can't drift. Icons step `inventory_slot_size` downward per
+/// `emit.material_kinds` index (the `.vertical` layout).
+pub fn inventoryMaterialSidebarOrigin(bounds: Rectangle) ScreenPosition {
+    const content_origin = emit.panelContentRect(bounds).position();
+    const sidebar_x = content_origin.x + ui_gap + types.inventory_columns * inventory_slot_size + ui_gap;
+    const grid_bottom = content_origin.y + ui_gap + types.inventory_rows * inventory_slot_size;
+    const stack_height = @as(i32, material_kinds.len) * inventory_slot_size;
+    return .{ .x = sidebar_x, .y = grid_bottom - stack_height };
+}
+
 pub fn buildInventoryPanel(
     elements: *UiElementList,
     allocator: std.mem.Allocator,
@@ -240,17 +253,15 @@ pub fn buildInventoryPanel(
     // - the stack's bottom edge aligns with the grid's bottom edge. Order
     // top-to-bottom: wood, metal, leather, cloth, knowledge, each tinted
     // with its fixed player-gradient index. Each icon carries an outlined
-    // count label in its bottom-right corner.
-    const sidebar_x = origin.x + ui_gap + types.inventory_columns * inventory_slot_size + ui_gap;
+    // count label in its bottom-right corner. The origin helper is the
+    // single source (shared with the material-number anim emission).
     const grid_top = origin.y + ui_gap;
-    const grid_bottom = grid_top + types.inventory_rows * inventory_slot_size;
-    const stack_height = @as(i32, material_kinds.len) * inventory_slot_size;
-    const icon_top = grid_bottom - stack_height;
+    const sidebar_origin = inventoryMaterialSidebarOrigin(bounds);
     try emitMaterialIcons(
         elements,
         allocator,
         font_metrics,
-        .{ .x = sidebar_x, .y = icon_top },
+        sidebar_origin,
         inventory_slot_size,
         .vertical,
         materials,
@@ -266,7 +277,7 @@ pub fn buildInventoryPanel(
     const salvage_tool_color = p[@min(@as(u32, 1), types.gradient_color_count - 1)];
     try elements.append(allocator, .{ .image = .{
         .sprite_id = "ui/salvage_tool",
-        .screen_position = .{ .x = sidebar_x, .y = grid_top },
+        .screen_position = .{ .x = sidebar_origin.x, .y = grid_top },
         .width = inventory_slot_size,
         .height = inventory_slot_size,
         .color = salvage_tool_color,
@@ -3112,4 +3123,70 @@ test "buildCustomMissionsPanel: an empty list shows the placeholder; the scroll 
     try std.testing.expectEqual(bounds.width, region.width);
     try std.testing.expectEqual(bounds.height, region.height);
     try std.testing.expectEqual(@as(?types.Rectangle, null), customMissionsPanelScrollRegion(&.{}));
+}
+
+test "buildInventoryPanel: material icons sit at inventoryMaterialSidebarOrigin (the anim anchor)" {
+    // The origin helper is the single source for the sidebar stack - the
+    // material-number anims (view.zig) float from the SAME point the
+    // icons render at, so a layout change that moves one without the
+    // other fails here. Off-origin bounds exercise the header subtraction.
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const black: types.Color = .{ .r = 0, .g = 0, .b = 0 };
+    const theme: types.ActiveColorTheme = .{
+        .lightest = black,
+        .darkest = black,
+        .world_gradient = .{ .colors = @splat(black) },
+        .enemy_gradient = .{ .colors = @splat(black) },
+        .player_gradient = .{ .colors = @splat(black) },
+    };
+    const metrics = FontMetrics{ .base_size = 100, .advances = @as([95]i32, @splat(50)) };
+    const bounds = Rectangle{
+        .x = 300,
+        .y = 40,
+        .width = ui_element.inventory_panel_width,
+        .height = middle_panel_height,
+    };
+
+    var elements: UiElementList = .empty;
+    try buildInventoryPanel(
+        &elements,
+        allocator,
+        metrics,
+        bounds,
+        types.Inventory{},
+        .{ .wood = 3, .metal = 7 },
+        &.{},
+        null,
+        theme,
+        null,
+        .{},
+        null,
+    );
+
+    const origin = inventoryMaterialSidebarOrigin(bounds);
+    // Every material icon renders at the helper's origin, stepping one
+    // slot down per kind (the `.vertical` layout the anim emission
+    // mirrors).
+    for (material_kinds, 0..) |kind, kind_index| {
+        var found = false;
+        for (elements.items) |element| {
+            const image = switch (element) {
+                .image => |image_element| image_element,
+                else => continue,
+            };
+            if (!std.mem.eql(u8, image.sprite_id, kind.sprite_id)) continue;
+            found = true;
+            try std.testing.expectEqual(
+                ScreenPosition{
+                    .x = origin.x,
+                    .y = origin.y + @as(i32, @intCast(kind_index)) * inventory_slot_size,
+                },
+                image.screen_position,
+            );
+        }
+        try std.testing.expect(found);
+    }
 }

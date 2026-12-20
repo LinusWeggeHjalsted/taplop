@@ -462,6 +462,7 @@ working rules).
 - [Custom missions: the dream-guide's middle panel (slice 1 - the surface)](#custom-missions-the-dream-guides-middle-panel-slice-1---the-surface)
 - [Custom missions: the dream-guide middle panel (slice 2 - the start flow)](#custom-missions-the-dream-guide-middle-panel-slice-2---the-start-flow)
 - [Weapon swap's default bind - the Backquote key (the ½ position on Nordic layouts) + the mac ISO overlay](#weapon-swaps-default-bind---the-backquote-key-the-½-position-on-nordic-layouts--the-mac-iso-overlay)
+- [Material-number anims - the tweened wallet-change labels next to the inventory sidebar](#material-number-anims---the-tweened-wallet-change-labels-next-to-the-inventory-sidebar)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26110,3 +26111,83 @@ Starter Shield (the full binding -> translateInput -> applyAction ->
 swap_hands chain; the raw OS poll row is the one link a console press
 bypasses - its platform behavior is the source-verified matrix above, and
 the author's real ½ keypress is the final native confirmation).
+
+## Material-number anims - the tweened wallet-change labels next to the inventory sidebar
+
+The combat numbers' fourth sibling: wallet changes now float a tweened
+`+N`/`-N` next to the inventory's material sidebar, mirroring the
+damage/heal machinery end to end (DESIGN → Animation has the landed-case
+bullet).
+
+**The land, and the shape it mirrors:**
+- `AnimKind.material_number { kind_index, delta }` (types.zig) - the kind
+  indexes `emit.material_kinds` (the display-order table the sidebar
+  walks, comptime-tied to the new canonical `types.material_kind_count`,
+  derived from `MaterialType`). Signed delta: `+N` gained (salvage),
+  `-N` spent (upgrade purchase).
+- Queue sites: the `salvage_item` / `upgrade_item` arms (handlers/
+  player.zig), one anim per NONZERO kind of the event's Materials change,
+  `!replaying`-gated next to the existing cue queues (the
+  `queueMaterialNumberAnims` helper).
+- Stagger: `last_material_number_start_by_kind` - a fixed
+  `[material_kind_count]u64` array on SessionState (the kind set is
+  fixed, so a plain array beats the entity hashmap), 0.125s per-kind so
+  a multi-salvage drain spaces same-kind numbers exactly like
+  same-entity multi-hits. The whole stamp step moved from main.zig's
+  frame() into `SessionState.stampPendingAnims` (state.zig) so it is
+  headless-testable - frame() is backend-typed, and the anim machinery
+  had ZERO tests before this (visual-only, drive-verified); the move
+  also carried `number_stagger_gap_microseconds` to state.zig.
+- PURGE (the one anim class with explicit removal): with the inventory
+  panel closed, `stampPendingAnims` drops material-number anims from
+  both lists (stop + clear - reopening shows no stale numbers) and
+  resets the per-kind stagger bookkeeping (purged numbers are gone; a
+  reopen's fresh numbers start immediately). The screen/world transition
+  clear covers the coarse case as before.
+- Rendering: NOT a world overlay - a post-panel pass in
+  buildMiddlePanels (view.zig) emits outlined text labels
+  (`buildMaterialNumberLabels`) anchored via
+  `panels.inventoryMaterialSidebarOrigin` - a NEW exported helper that
+  the sidebar build itself was refactored onto (plus
+  `emit.panelContentRect`, extracted from emitPanelHeader's inline
+  return), so the anim and the icon share one geometry source by
+  construction. Emitted AFTER all panels so a following panel's opaque
+  background can't draw over the drifting labels. Same font size +
+  outline as damage numbers; gains green / spends red
+  (ui.positive/negative_color). Floats horizontally to the right of the
+  icon (the sidebar stacks vertically - x is the free direction), half
+  a slot, easeOutCubic.
+- Scope: salvage + upgrade only; the clone-harvest add keeps the
+  end-of-level harvest-column presentation (it can never co-occur with
+  the open inventory panel). The vendor-panel wallet readout gap
+  (shopping with only the vendor open shows no wallet) is now tracked in
+  TODO → Gear Upgrading.
+
+**The bug the drive caught** (the stale-exe + inverted-boolean pair):
+the first live drive showed the anims queued but never activated - two
+causes stacked: the exe was stale (test-only edits after the last
+`zig build` - the AGENTS rebuild-before-driving rule), and after the
+rebuild the REAL bug surfaced: the stamp call site passed
+`!isMiddlePanelOpen(.inventory)` as "anchor open" - inverted, so an OPEN
+panel purged its own anims. The headless state tests passed because
+they called the method with correct arguments - the call-site wiring was
+only exercised live (the console-drive surface earning its keep; the
+state-test blind spot - a correct-method/wrong-caller split - is noted
+here for the next "tests pass, drive fails" investigation).
+
+Tests: 1171 (was 1166) - state.zig: the stagger matrix (per-entity +
+per-kind, end_clock = start + duration) + the purge contract (pending
+purged pre-activation, active purged on a later closed stamp, stagger
+bookkeeping reset); handler_tests_gear.zig: the salvage/upgrade drains
+assert one queued anim per nonzero kind with the right sign;
+view.zig: materialDeltaText (+N/-N) + the label-emission gates
+(elapsed / not-started / undone / non-material skipped; position =
+anchor + eased half-slot, kind-row offset, tint by sign); panels.zig:
+the sidebar icons sit exactly at inventoryMaterialSidebarOrigin (the
+anim-anchor no-drift pin). Console-drive verification (native, scratch
+dir, seeded save): shift-click salvage -> both kind anims live with the
+salvage value; a two-slot region salvage -> the second event's
+same-kind numbers stagger exactly 0.125s past the first's; closing the
+panel -> active list empty (purge). The upgrade-spend path is
+drain-tested headless (same helper + stamp + purge machinery as the
+driven salvage path).

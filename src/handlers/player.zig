@@ -13,6 +13,7 @@ const utility_skills = @import("../utility_skills.zig");
 const functions = @import("../functions.zig");
 const upgrade_mod = @import("../upgrade.zig");
 const event_push = @import("../event_push.zig");
+const ui = @import("../ui.zig");
 const shared = @import("shared.zig");
 
 const GameState = state.GameState;
@@ -296,6 +297,40 @@ pub fn handleSuperEvent(
     }
 }
 
+/// Material-number duration - matches the combat number anims (the
+/// 500ms one-shot window; the view's `number_anim_duration_microseconds`
+/// sibling in handlers/level.zig).
+const material_number_duration_microseconds: u32 = 500_000;
+
+/// Queue one `material_number` anim per nonzero kind in `materials` - the
+/// tweened `+N`/`-N` label floating right of the inventory sidebar's icon
+/// (the salvage arm passes `.gain`, the upgrade arm `.spend`). One anim
+/// per KIND - a single event can change several kinds; same-kind numbers
+/// from consecutive events (a multi-salvage drain) are staggered by
+/// `stampPendingAnims`. Call sites gate `!replaying`, next to their cue
+/// queues. See DESIGN → Animation.
+fn queueMaterialNumberAnims(
+    history: *GameStateHistory,
+    materials: types.Materials,
+    sense: enum { gain, spend },
+) void {
+    const sign: i32 = if (sense == .gain) 1 else -1;
+    for (0..types.material_kind_count) |kind_index| {
+        const count = ui.materialCount(materials, kind_index);
+        if (count == 0) continue;
+        history.session.queueAnim(history.backing_allocator, .{
+            // The index of the event being handled (the queueAnim
+            // convention - view() gates on it, undo hides the anim).
+            .event_index = history.current_event_index - 1,
+            .kind = .{ .material_number = .{
+                .kind_index = @intCast(kind_index),
+                .delta = sign * @as(i32, @intCast(count)),
+            } },
+            .duration_us = material_number_duration_microseconds,
+        });
+    }
+}
+
 /// Handle a `PlayerEvent` - the direct player verbs (learn/equip/salvage/
 /// swap), pushed as machinery children by the input orchestrators.
 pub fn handlePlayerEvent(
@@ -358,6 +393,7 @@ pub fn handlePlayerEvent(
             // Compute salvage value and add to player materials
             const materials = functions.computeSalvageValue(item, history.salvage_definitions);
             current.player_data.materials.add(materials);
+            if (!history.replaying) queueMaterialNumberAnims(history, materials, .gain);
 
             // Remove the item from inventory
             slot.* = null;
@@ -398,6 +434,7 @@ pub fn handlePlayerEvent(
             // Spend, then mutate the item on the entity (PlayerData's gear
             // copy syncs on save/screen transition - never here).
             current.player_data.materials.subtract(cost);
+            if (!history.replaying) queueMaterialNumberAnims(history, cost, .spend);
             const upgraded = types.itemWithStat(item, upgrade.stat, current_value + 1);
             switch (upgrade.item) {
                 .gear => |gear_slot| {
