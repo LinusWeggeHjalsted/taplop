@@ -4665,175 +4665,199 @@ pub fn handleAnytimeInput(
     if (history.current_state.ui_surfaces.anyOverlayOpen()) return;
 
     if (anytime.scroll_delta != 0) {
-        // Editor palette group under the pointer, if any. Computed up front
-        // (the screen + editor gating lives here, not in the chain below).
-        // Geometric detection over the emitted tool cells - see
-        // `ui.editorPaletteGroupAt`.
-        const editor_palette_group: ?usize = if (history.current_state.screen == .editor)
-            if (history.current_state.editor) |editor|
-                ui.editorPaletteGroupAt(
-                    editor,
-                    history.session.ui_state.editor_palette_collapsed,
-                    ui_elements,
-                    pointer_position,
-                )
-            else
-                null
-        else if (history.current_state.screen == .hub_editor)
-            if (history.current_state.hub_editor) |hub_editor_state|
-                ui.hubPaletteGroupAt(
-                    history.current_state.campaign_editor orelse return,
-                    hub_editor_state,
-                    &history.session.ui_state.hub_palette_collapsed,
-                    ui_elements,
-                    pointer_position,
-                )
-            else
-                null
-        else
-            null;
-        // The open inspector panel owns the wheel on EVERY editor surface
-        // (the inspector reuse: the mission editor's panel, the campaign
-        // editor's, and the hub editor drill-in's - the same rect, the
-        // same scroll state).
-        if (((history.current_state.screen == .editor and
-            history.current_state.editor != null and
-            history.current_state.editor.?.inspector_open) or
-            (history.current_state.screen == .hub_editor and
-                history.current_state.hub_editor != null and
-                history.current_state.hub_editor.?.inspector_open) or
-            (history.current_state.screen == .campaign_editor and
-                history.current_state.campaign_editor != null and
-                history.current_state.campaign_editor.?.inspector_open)) and
-            ui.editorInspectorPanelRect().contains(pointer_position))
+        // The middle-panel strip scrolls horizontally on SHIFT+wheel when
+        // the open panels overflow the screen. The most-specific-input
+        // settle: shift names a different AXIS, not a different target, so
+        // it wins over every per-region wheel arm below (skills rows,
+        // vendor list, custom missions) - shift+wheel over the skills
+        // panel scrolls the strip, not the skill list. Wheel-up = earlier
+        // (left) panels, the level-tab window convention; one notch = one
+        // inventory-slot step. Lower clamp here; the upper bound is
+        // PUBLISHED by the view (`middle_section_max_scroll`,
+        // buildMiddlePanels - the vendor-list convention, the view is the
+        // only place that knows the occupied width), and it doubles as the
+        // arm's gate: 0 when the panels fit or none are open, so a
+        // non-overflowing strip falls through to the region arms / camera
+        // zoom unchanged.
+        if (history.session.held_modifiers.shift and
+            history.session.ui_state.middle_section_max_scroll > 0)
         {
-            // Editor inspector content scroll (vertical): one wheel notch =
-            // one row. The wheel over the OPEN inspector panel belongs to
-            // the panel - never the camera - whether or not a field target
-            // exists (the empty state clamps to 0). Lower clamp here; the
-            // builder clamps the upper bound in place (authoritative - it
-            // knows the content height). See DESIGN → Architecture →
-            // Level Editor → Editor UI layout (inspector).
-            const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
-            history.session.ui_state.editor_inspector_scroll -= delta_rows;
-            if (history.session.ui_state.editor_inspector_scroll < 0) {
-                history.session.ui_state.editor_inspector_scroll = 0;
-            }
-        } else if (history.current_state.screen == .editor and
-            history.current_state.editor != null and
-            history.current_state.editor.?.picker != null and
-            history.current_state.editor.?.picker.? == .level_gradient)
-        {
-            // The theme picker owns the wheel while it's open (the keybind
-            // action picker's rule - a modal picker's list scrolls, not the
-            // world behind it): one notch = one gradient row, wheel-up =
-            // earlier rows. Lower clamp here; the builder clamps the upper
-            // bound (authoritative - it knows the visible row count).
-            const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
-            history.session.ui_state.editor_theme_picker_scroll_offset -= delta_rows;
-            if (history.session.ui_state.editor_theme_picker_scroll_offset < 0) {
-                history.session.ui_state.editor_theme_picker_scroll_offset = 0;
-            }
-        } else if (history.current_state.screen == .editor and
-            history.current_state.editor != null and
-            history.current_state.editor.?.metadata_sidebar_open and
-            ui.editorMetadataSidebarPanelRect().contains(pointer_position))
-        {
-            // The metadata sidebar's content scroll - the inspector's exact
-            // model: one wheel notch = one row, lower clamp here, the
-            // builder clamps the upper bound (authoritative).
-            const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
-            history.session.ui_state.editor_metadata_scroll -= delta_rows;
-            if (history.session.ui_state.editor_metadata_scroll < 0) {
-                history.session.ui_state.editor_metadata_scroll = 0;
-            }
-        } else if (history.current_state.screen == .editor and
-            history.current_state.editor != null and
-            ui.editorLevelTabScrollRegion(history.current_state.editor.?).contains(pointer_position))
-        {
-            // Level-tab window scroll (horizontal): one wheel notch = one
-            // tab, wheel-up = earlier tabs (the palette window model).
-            // Lower clamp here; `buildEditorLevelTabs` clamps the upper
-            // bound in place (authoritative - it knows the tab widths).
-            const delta_tabs: i32 = @intFromFloat(anytime.scroll_delta);
-            history.session.ui_state.editor_level_tab_scroll -= delta_tabs;
-            if (history.session.ui_state.editor_level_tab_scroll < 0) {
-                history.session.ui_state.editor_level_tab_scroll = 0;
-            }
-        } else if (skillsSlotUnderPointer(ui_elements, pointer_position)) {
-            const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
-            history.session.ui_state.skills_scroll_offset -= delta_rows;
-            if (history.session.ui_state.skills_scroll_offset < 0) {
-                history.session.ui_state.skills_scroll_offset = 0;
-            }
-        } else if (ui.vendorPanelScrollRegion(ui_elements)) |panel_region| {
-            // The vendor panel captures the wheel ANYWHERE inside it (the
-            // whole panel, not just the item rows - the author's UX
-            // settle). Lower clamp here; `buildVendorPanel` clamps the
-            // upper bound in place (authoritative - it knows the row
-            // count).
-            if (panel_region.contains(pointer_position)) {
-                const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
-                history.session.ui_state.vendor_list_scroll_offset -= delta_rows;
-                if (history.session.ui_state.vendor_list_scroll_offset < 0) {
-                    history.session.ui_state.vendor_list_scroll_offset = 0;
-                }
-            }
-        } else if (ui.customMissionsPanelScrollRegion(ui_elements)) |panel_region| {
-            // The custom-missions panel captures the wheel the same way
-            // (the vendor's whole-panel settle). Lower clamp here; the
-            // panel's row-window builder clamps the upper bound in place
-            // (authoritative - it knows the row count).
-            if (panel_region.contains(pointer_position)) {
-                const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
-                history.session.ui_state.custom_missions_scroll_offset -= delta_rows;
-                if (history.session.ui_state.custom_missions_scroll_offset < 0) {
-                    history.session.ui_state.custom_missions_scroll_offset = 0;
-                }
-            }
-        } else if (editor_palette_group) |group_index| {
-            // Editor palette window scroll (horizontal): one wheel notch =
-            // one tool cell, wheel-up = earlier tools (matches the skills
-            // panel's wheel-up = earlier rows). Both bounds clamped here;
-            // the builder clamps in place too (authoritative).
             const delta: i32 = @intFromFloat(anytime.scroll_delta);
-            if (history.current_state.screen == .hub_editor) {
-                const group_size = ui.hubPaletteGroupSize(
-                    history.current_state.campaign_editor orelse return,
-                    history.current_state.hub_editor orelse return,
-                    group_index,
-                );
-                const max_offset: i32 = @intCast(group_size -| ui.editor_palette_max_tools);
-                const scrolled: i32 = @min(
-                    @max(history.session.ui_state.hub_palette_scroll[group_index] - delta, 0),
-                    max_offset,
-                );
-                history.session.ui_state.hub_palette_scroll[group_index] = scrolled;
-            } else {
-                const editor = history.current_state.editor.?;
-                const group_size = ui.editorPaletteGroupSize(editor, group_index);
-                const max_offset: i32 = @intCast(group_size -| ui.editor_palette_max_tools);
-                const scrolled: i32 = @min(
-                    @max(history.session.ui_state.editor_palette_scroll[group_index] - delta, 0),
-                    max_offset,
-                );
-                history.session.ui_state.editor_palette_scroll[group_index] = scrolled;
+            history.session.ui_state.middle_section_scroll_offset -= delta * ui.inventory_slot_size;
+            if (history.session.ui_state.middle_section_scroll_offset < 0) {
+                history.session.ui_state.middle_section_scroll_offset = 0;
             }
-        } else if (cameraZoomAllowed(history.current_state.screen)) {
-            // Additive zoom in fixed steps, clamped to [min, max]. Additive
-            // (not multiplicative) so one zoom-in followed by one zoom-out
-            // always returns to the exact same value. scroll_delta is
-            // accumulated wheel notches (positive = scroll up = zoom in); a
-            // single notch is ±1 step (25 hundredths). Only 25/50/75/100 are
-            // valid, so the step lands exactly on a choice value.
-            const delta_steps: i32 = @intFromFloat(anytime.scroll_delta);
-            const delta: i32 = delta_steps * @as(i32, @intCast(camera_zoom_step));
-            const clamped: u32 = @intCast(@max(@as(i32, @intCast(min_camera_zoom)), @min(@as(i32, @intCast(max_camera_zoom)), @as(i32, @intCast(history.settings.camera_zoom)) + delta)));
-            if (clamped != history.settings.camera_zoom) {
-                history.settings.camera_zoom = clamped;
-                state.markSettingsDirty(history);
+        } else {
+            // Editor palette group under the pointer, if any. Computed up
+            // front (the screen + editor gating lives here, not in the
+            // chain below). Geometric detection over the emitted tool
+            // cells - see `ui.editorPaletteGroupAt`.
+            const editor_palette_group: ?usize = if (history.current_state.screen == .editor)
+                if (history.current_state.editor) |editor|
+                    ui.editorPaletteGroupAt(
+                        editor,
+                        history.session.ui_state.editor_palette_collapsed,
+                        ui_elements,
+                        pointer_position,
+                    )
+                else
+                    null
+            else if (history.current_state.screen == .hub_editor)
+                if (history.current_state.hub_editor) |hub_editor_state|
+                    ui.hubPaletteGroupAt(
+                        history.current_state.campaign_editor orelse return,
+                        hub_editor_state,
+                        &history.session.ui_state.hub_palette_collapsed,
+                        ui_elements,
+                        pointer_position,
+                    )
+                else
+                    null
+            else
+                null;
+            // The open inspector panel owns the wheel on EVERY editor surface
+            // (the inspector reuse: the mission editor's panel, the campaign
+            // editor's, and the hub editor drill-in's - the same rect, the
+            // same scroll state).
+            if (((history.current_state.screen == .editor and
+                history.current_state.editor != null and
+                history.current_state.editor.?.inspector_open) or
+                (history.current_state.screen == .hub_editor and
+                    history.current_state.hub_editor != null and
+                    history.current_state.hub_editor.?.inspector_open) or
+                (history.current_state.screen == .campaign_editor and
+                    history.current_state.campaign_editor != null and
+                    history.current_state.campaign_editor.?.inspector_open)) and
+                ui.editorInspectorPanelRect().contains(pointer_position))
+            {
+                // Editor inspector content scroll (vertical): one wheel notch =
+                // one row. The wheel over the OPEN inspector panel belongs to
+                // the panel - never the camera - whether or not a field target
+                // exists (the empty state clamps to 0). Lower clamp here; the
+                // builder clamps the upper bound in place (authoritative - it
+                // knows the content height). See DESIGN → Architecture →
+                // Level Editor → Editor UI layout (inspector).
+                const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
+                history.session.ui_state.editor_inspector_scroll -= delta_rows;
+                if (history.session.ui_state.editor_inspector_scroll < 0) {
+                    history.session.ui_state.editor_inspector_scroll = 0;
+                }
+            } else if (history.current_state.screen == .editor and
+                history.current_state.editor != null and
+                history.current_state.editor.?.picker != null and
+                history.current_state.editor.?.picker.? == .level_gradient)
+            {
+                // The theme picker owns the wheel while it's open (the keybind
+                // action picker's rule - a modal picker's list scrolls, not the
+                // world behind it): one notch = one gradient row, wheel-up =
+                // earlier rows. Lower clamp here; the builder clamps the upper
+                // bound (authoritative - it knows the visible row count).
+                const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
+                history.session.ui_state.editor_theme_picker_scroll_offset -= delta_rows;
+                if (history.session.ui_state.editor_theme_picker_scroll_offset < 0) {
+                    history.session.ui_state.editor_theme_picker_scroll_offset = 0;
+                }
+            } else if (history.current_state.screen == .editor and
+                history.current_state.editor != null and
+                history.current_state.editor.?.metadata_sidebar_open and
+                ui.editorMetadataSidebarPanelRect().contains(pointer_position))
+            {
+                // The metadata sidebar's content scroll - the inspector's exact
+                // model: one wheel notch = one row, lower clamp here, the
+                // builder clamps the upper bound (authoritative).
+                const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
+                history.session.ui_state.editor_metadata_scroll -= delta_rows;
+                if (history.session.ui_state.editor_metadata_scroll < 0) {
+                    history.session.ui_state.editor_metadata_scroll = 0;
+                }
+            } else if (history.current_state.screen == .editor and
+                history.current_state.editor != null and
+                ui.editorLevelTabScrollRegion(history.current_state.editor.?).contains(pointer_position))
+            {
+                // Level-tab window scroll (horizontal): one wheel notch = one
+                // tab, wheel-up = earlier tabs (the palette window model).
+                // Lower clamp here; `buildEditorLevelTabs` clamps the upper
+                // bound in place (authoritative - it knows the tab widths).
+                const delta_tabs: i32 = @intFromFloat(anytime.scroll_delta);
+                history.session.ui_state.editor_level_tab_scroll -= delta_tabs;
+                if (history.session.ui_state.editor_level_tab_scroll < 0) {
+                    history.session.ui_state.editor_level_tab_scroll = 0;
+                }
+            } else if (skillsSlotUnderPointer(ui_elements, pointer_position)) {
+                const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
+                history.session.ui_state.skills_scroll_offset -= delta_rows;
+                if (history.session.ui_state.skills_scroll_offset < 0) {
+                    history.session.ui_state.skills_scroll_offset = 0;
+                }
+            } else if (ui.vendorPanelScrollRegion(ui_elements)) |panel_region| {
+                // The vendor panel captures the wheel ANYWHERE inside it (the
+                // whole panel, not just the item rows - the author's UX
+                // settle). Lower clamp here; `buildVendorPanel` clamps the
+                // upper bound in place (authoritative - it knows the row
+                // count).
+                if (panel_region.contains(pointer_position)) {
+                    const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
+                    history.session.ui_state.vendor_list_scroll_offset -= delta_rows;
+                    if (history.session.ui_state.vendor_list_scroll_offset < 0) {
+                        history.session.ui_state.vendor_list_scroll_offset = 0;
+                    }
+                }
+            } else if (ui.customMissionsPanelScrollRegion(ui_elements)) |panel_region| {
+                // The custom-missions panel captures the wheel the same way
+                // (the vendor's whole-panel settle). Lower clamp here; the
+                // panel's row-window builder clamps the upper bound in place
+                // (authoritative - it knows the row count).
+                if (panel_region.contains(pointer_position)) {
+                    const delta_rows: i32 = @intFromFloat(anytime.scroll_delta);
+                    history.session.ui_state.custom_missions_scroll_offset -= delta_rows;
+                    if (history.session.ui_state.custom_missions_scroll_offset < 0) {
+                        history.session.ui_state.custom_missions_scroll_offset = 0;
+                    }
+                }
+            } else if (editor_palette_group) |group_index| {
+                // Editor palette window scroll (horizontal): one wheel notch =
+                // one tool cell, wheel-up = earlier tools (matches the skills
+                // panel's wheel-up = earlier rows). Both bounds clamped here;
+                // the builder clamps in place too (authoritative).
+                const delta: i32 = @intFromFloat(anytime.scroll_delta);
+                if (history.current_state.screen == .hub_editor) {
+                    const group_size = ui.hubPaletteGroupSize(
+                        history.current_state.campaign_editor orelse return,
+                        history.current_state.hub_editor orelse return,
+                        group_index,
+                    );
+                    const max_offset: i32 = @intCast(group_size -| ui.editor_palette_max_tools);
+                    const scrolled: i32 = @min(
+                        @max(history.session.ui_state.hub_palette_scroll[group_index] - delta, 0),
+                        max_offset,
+                    );
+                    history.session.ui_state.hub_palette_scroll[group_index] = scrolled;
+                } else {
+                    const editor = history.current_state.editor.?;
+                    const group_size = ui.editorPaletteGroupSize(editor, group_index);
+                    const max_offset: i32 = @intCast(group_size -| ui.editor_palette_max_tools);
+                    const scrolled: i32 = @min(
+                        @max(history.session.ui_state.editor_palette_scroll[group_index] - delta, 0),
+                        max_offset,
+                    );
+                    history.session.ui_state.editor_palette_scroll[group_index] = scrolled;
+                }
+            } else if (cameraZoomAllowed(history.current_state.screen)) {
+                // Additive zoom in fixed steps, clamped to [min, max]. Additive
+                // (not multiplicative) so one zoom-in followed by one zoom-out
+                // always returns to the exact same value. scroll_delta is
+                // accumulated wheel notches (positive = scroll up = zoom in); a
+                // single notch is ±1 step (25 hundredths). Only 25/50/75/100 are
+                // valid, so the step lands exactly on a choice value.
+                const delta_steps: i32 = @intFromFloat(anytime.scroll_delta);
+                const delta: i32 = delta_steps * @as(i32, @intCast(camera_zoom_step));
+                const clamped: u32 = @intCast(@max(@as(i32, @intCast(min_camera_zoom)), @min(@as(i32, @intCast(max_camera_zoom)), @as(i32, @intCast(history.settings.camera_zoom)) + delta)));
+                if (clamped != history.settings.camera_zoom) {
+                    history.settings.camera_zoom = clamped;
+                    state.markSettingsDirty(history);
+                }
             }
-        }
+        } // shift-arm else: the original region/zoom chain
     }
 
     // Keyboard zoom shortcuts (PgUp / PgDn / ctrl+0). Same additive
@@ -8108,4 +8132,43 @@ test "resolveEditorTileCursor: rollover press nudges by the pressed direction (s
         &.{},
     );
     try std.testing.expectEqual(types.Vector2{ .x = 1, .y = 3 }, history.session.tile_cursor.?);
+}
+
+test "shift+wheel scrolls the middle-panel strip horizontally (the most-specific axis wins)" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var harness = @import("test_harness.zig").Harness.init(backing.allocator());
+
+    var history = harness.newHistory(null);
+    const pointer = types.ScreenPosition{ .x = 0, .y = 0 };
+    history.current_state.screen = .hub;
+
+    // The view published an overflow + shift is held: wheel-down steps the
+    // strip right one inventory slot per notch, wheel-up steps back, and
+    // the start pins at 0 (the lower clamp; the view owns the upper).
+    history.session.ui_state.middle_section_max_scroll = 1000;
+    history.session.held_modifiers.shift = true;
+    handleAnytimeInput(&history, .{ .scroll_delta = -1 }, null, pointer, &.{});
+    try std.testing.expectEqual(ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
+    handleAnytimeInput(&history, .{ .scroll_delta = -1 }, null, pointer, &.{});
+    try std.testing.expectEqual(2 * ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
+    handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});
+    try std.testing.expectEqual(ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
+    handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});
+    try std.testing.expectEqual(@as(i32, 0), history.session.ui_state.middle_section_scroll_offset);
+    handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});
+    try std.testing.expectEqual(@as(i32, 0), history.session.ui_state.middle_section_scroll_offset);
+
+    // Without shift (or without overflow), the wheel falls through to the
+    // camera zoom - the arm's `middle_section_max_scroll > 0` gate doubles
+    // as the overflow check, so a fitting strip never swallows the wheel.
+    const zoom_before = history.settings.camera_zoom;
+    history.session.held_modifiers.shift = false;
+    handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});
+    try std.testing.expectEqual(zoom_before + camera_zoom_step, history.settings.camera_zoom);
+    const zoom_after_plain = history.settings.camera_zoom;
+    history.session.held_modifiers.shift = true;
+    history.session.ui_state.middle_section_max_scroll = 0;
+    handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});
+    try std.testing.expectEqual(zoom_after_plain + camera_zoom_step, history.settings.camera_zoom);
 }

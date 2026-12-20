@@ -949,3 +949,41 @@ pub fn emitScrollbar(
         .color = element.scrollbar_thumb_color,
     } });
 }
+
+/// The horizontal sibling of `emitScrollbar`: fixed-gray track + thumb
+/// (the shared scrollbar constants) sized PROPORTIONALLY to the visible
+/// slice of the total width and positioned by the pixel scroll offset.
+/// The middle-panel strip's scrollbar (view.zig) - pixel-based rather
+/// than row-based because the strip scrolls pixels (one inventory-slot
+/// step per wheel notch), not rows.
+pub fn emitHorizontalScrollbar(
+    elements: *UiElementList,
+    allocator: std.mem.Allocator,
+    track_position: types.ScreenPosition,
+    track_width: i32,
+    max_scroll: i32,
+    scroll_offset: i32,
+) !void {
+    try elements.append(allocator, .{ .solid_rect = .{
+        .screen_position = track_position,
+        .width = track_width,
+        .height = element.scrollbar_width,
+        .color = element.scrollbar_track_color,
+    } });
+    const visible_span: i32 = track_width;
+    const total_width: i32 = track_width + max_scroll;
+    const thumb_width = @max(
+        element.scrollbar_thumb_min_height,
+        @divTrunc(track_width * visible_span, total_width),
+    );
+    const thumb_x = track_position.x + if (max_scroll == 0)
+        0
+    else
+        @divTrunc(scroll_offset * (track_width - thumb_width), max_scroll);
+    try elements.append(allocator, .{ .solid_rect = .{
+        .screen_position = .{ .x = thumb_x, .y = track_position.y },
+        .width = thumb_width,
+        .height = element.scrollbar_width,
+        .color = element.scrollbar_thumb_color,
+    } });
+}

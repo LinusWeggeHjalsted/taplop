@@ -119,8 +119,22 @@ pub const UiState = struct {
     /// undo timeline like the other scrolls.
     editor_theme_picker_scroll_offset: i32 = 0,
 
-    /// Middle section horizontal scroll offset (for when panels exceed width).
+    /// Middle section horizontal scroll offset (reference px, positive =
+    /// scrolled right, toward later panels). Shift+wheel steps it one
+    /// inventory slot per notch (the input arm); the view clamps it against
+    /// the authoritative upper bound and applies it to the left-flush panel
+    /// cursor. Reset wholesale with the rest of UiState on screen/world
+    /// transition (the live-loop reset block).
     middle_section_scroll_offset: i32 = 0,
+
+    /// The middle section's max horizontal scroll (total panel width minus
+    /// the screen), PUBLISHED by `buildMiddlePanels` each frame (the
+    /// vendor-list convention: the view is the only place that knows the
+    /// occupied width). 0 when the open panels fit - which also gates the
+    /// input arm (no overflow, no horizontal scroll). One frame stale at
+    /// the consumption site, same as every pointer-against-last-frame's-UI
+    /// read. Off the undo timeline like the other scrolls.
+    middle_section_max_scroll: i32 = 0,
 
     /// Skills browser vertical scroll offset, in grid ROWS (not pixels).
     /// Clamped to `[0, max_scroll_row]` in `buildSkillsPanel` (the view is

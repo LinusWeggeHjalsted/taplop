@@ -463,6 +463,7 @@ working rules).
 - [Custom missions: the dream-guide middle panel (slice 2 - the start flow)](#custom-missions-the-dream-guide-middle-panel-slice-2---the-start-flow)
 - [Weapon swap's default bind - the Backquote key (the ½ position on Nordic layouts) + the mac ISO overlay](#weapon-swaps-default-bind---the-backquote-key-the-½-position-on-nordic-layouts--the-mac-iso-overlay)
 - [Material-number anims - the tweened wallet-change labels next to the inventory sidebar](#material-number-anims---the-tweened-wallet-change-labels-next-to-the-inventory-sidebar)
+- [Middle-panel horizontal scroll - shift+wheel + the view-published max + the strip scrollbar](#middle-panel-horizontal-scroll---shiftwheel--the-view-published-max--the-strip-scrollbar)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26191,3 +26192,61 @@ same-kind numbers stagger exactly 0.125s past the first's; closing the
 panel -> active list empty (purge). The upgrade-spend path is
 drain-tested headless (same helper + stamp + purge machinery as the
 driven salvage path).
+
+## Middle-panel horizontal scroll - shift+wheel + the view-published max + the strip scrollbar
+
+The open TODO line since the panel-builder sessions ("Middle section
+horizontal scroll when panels exceed width") - the `UiState.
+middle_section_scroll_offset` field even shipped pre-declared with a
+"for when" comment. Wired:
+
+- **Input** (input_handlers.zig): the arm slots FIRST in the
+  handleAnytimeInput wheel chain - shift held + the view-published
+  `middle_section_max_scroll > 0` → one inventory-slot step per notch,
+  wheel-up = earlier (left) panels, lower clamp in place. The precedence
+  settle (the author's call): shift names a different AXIS, not a
+  different target, so it beats every per-region wheel arm - shift+wheel
+  over the skills panel scrolls the strip, not the skill list. The
+  published max doubles as the arm's overflow gate, so a fitting strip
+  falls through to the region arms / camera zoom unchanged (plain wheel
+  behavior untouched - the preexisting zoom-gate test still pins it).
+- **View** (view.zig buildMiddlePanels): the vendor-list convention -
+  the view is the only place that knows the occupied width (several panel
+  widths are font-measured), so it computes the max via the
+  `middlePanelsOccupiedWidth` pre-pass, clamps the offset BEFORE the
+  walk (a first draft clamped after; the drive-shape test caught the
+  one-frame stale-offset overshoot on panel close - panels rendered
+  shifted past their end for exactly the frame between a close event and
+  the clamp), publishes the max, and shifts the panel cursor. `UiState`
+  gained `middle_section_max_scroll` beside the pre-existing offset
+  (class-3 scroll state; the wholesale UiState reset on screen/world
+  transition covers both).
+- **Scrollbar** (ui/emit.zig `emitHorizontalScrollbar`): the horizontal
+  sibling of `emitScrollbar`, pixel-based (the strip scrolls pixels, one
+  inventory-slot step per notch), same placeholder constants (rides the
+  scrollbar-polish retune note), drawn below the panels' bottom edge
+  only while the strip overflows, thumb proportional to the visible
+  slice.
+- **Camera clamp: no change needed** - an overflowing strip covers the
+  full screen width at any scroll position, so the occupied-width
+  exclusion holds as-is.
+- Design: DESIGN → UI Framework → Middle-panel strip (new subsection);
+  the TODO line deleted in this commit (the lifecycle rule).
+
+Tests: 1173 (was 1171) - view.zig: the full strip contract (max
+publishes from the occupied width; offset shifts the first panel;
+over-scroll clamps; a fitting strip publishes 0, clamps the stale
+offset, and emits no scrollbar; the track/thumb geometry derived);
+input_handlers.zig: the arm contract (slot-sized steps both directions,
+lower clamp at 0, the no-shift and no-overflow fallthroughs hit the
+camera zoom). Console-drive verification, native AND web (the
+platform-seam rule - web is drivable with the same script after a fresh
+`report ui`; the web menu's Export Game button shifts the coordinates,
+the documented drift): hub vendor walk -> three panels -> shift+wheel
+steps the offset by a slot per notch with the overflow published
+(max 377 on this layout); plain wheel after release still reaches the
+per-region arms; the browser delivers shift+wheel as a normal vertical
+delta with the game's own held-key tracking (the pre-swap worry
+cleared live). A screenshot of the scrolled strip + scrollbar:
+~/.firefox-mcp/output/screenshot-2026-12-20T18-26-18-925Z.png (from
+the web drive).

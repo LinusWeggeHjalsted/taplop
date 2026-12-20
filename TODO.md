@@ -222,7 +222,6 @@ Open:
         entry for `render_fps_cap` / `animation_fps` to the text-input
         widget (landed with the editor inspector - DESIGN → UI Framework →
         Text input widget); sliders currently cover them.
-- Middle section horizontal scroll when panels exceed width.
 - Per-skill skill-tome icons: `skill_tome` items use one generic tome icon
   (item/skill/effect icons otherwise DERIVE from ids -
   `skillIconSpriteId` / `itemIconSpriteId` / `effectIconSpriteId` in

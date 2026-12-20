@@ -120,6 +120,7 @@ next session meets it as a surprise instead of a known.
 - [Memory & Budget](#memory--budget)
   - [Asset memory (from the Unity project audit)](#asset-memory-from-the-unity-project-audit)
 - [UI Framework](#ui-framework)
+  - [Middle-panel strip (horizontal scroll)](#middle-panel-strip-horizontal-scroll)
   - [UI state classification (GameState vs UiState)](#ui-state-classification-gamestate-vs-uistate)
   - [Entity inspect](#entity-inspect)
   - [Tips overlay](#tips-overlay)
@@ -7634,6 +7635,38 @@ streamed at runtime but still downloaded).
 - Standard gameplay button/slot is `slot_size` (256 at 4k reference); `ui_gap` (16) between top-level items
 - **Text coloring.** `ui.default_tint` (pure white) is the default `color` on every UI element. For sprites (Button/Slot/Image) it means "no tint" (show original art). For TEXT it's the "unset" sentinel: the text renderer's `drawTextLabel` (src/raylib/text.zig) substitutes the active theme's `lightest` (the artist's offwhite) so uncolored text inherits the theme without builders needing a runtime color. Explicitly colored text (via `ui.colored(...)`) passes a non-`default_tint` color and is unaffected. Damage/heal numbers (`floating_text`) already pass `active_theme.lightest` explicitly at their call sites. The substitution is text-only - sprite tints keep `default_tint` = "no tint."
 - **Text measurement seam.** `ui.FontMetrics` (raylib-free value type: `base_size` + `[95]i32` per-ASCII-glyph advances) is the single layout-side authority for text width. The backend extracts it from the loaded `rl.Font` (`RaylibBackend.fontMetrics`, a thin wrapper over src/raylib/text.zig's `TextRenderer.fontMetrics`) and threads it through `RenderContext.font_metrics` into the builders. Its contract: **mirror the renderer's cursor advance exactly.** `measureSpanWidth` reproduces `rl.drawTextEx`'s per-glyph step (`advanceX × font_size/base_size + spacing`, float-accumulated), so laid-out width == drawn width and multi-span emit (`x += measureSpanWidth`) flows like one continuous string. The shared `glyph_spacing_font_divisor` constant is the one source of truth for the spacing both read - any new draw parameter the layout needs to know (letter-spacing, kerning) must be added there, not re-derived in the seam. Vertical: **center on the `font_size` glyph cell, stack on `lineHeight`** - raylib draws a glyph from the top of a `font_size`-tall cell, so centering that cell (not the 1.2× `lineHeight` box) puts the visual mass on the element's center; `lineHeight` is for multi-line y-advance only.
+
+### Middle-panel strip (horizontal scroll)
+
+The in-game middle panels stack left-flush across the full screen width
+(`buildMiddlePanels`, one `ui_gap` between consecutive rendered panels);
+when the stack exceeds the screen, **shift+wheel scrolls it horizontally**
+- one inventory-slot step per notch, wheel-up = earlier (left) panels, the
+level-tab window's direction convention. The settle behind the precedence:
+shift names a different AXIS, not a different target, so the arm slots
+FIRST in the wheel chain and wins over every per-region arm (skills rows,
+vendor list, custom missions) - shift+wheel over the skills panel scrolls
+the strip, not the skill list. Plain wheel keeps its per-region behavior
+and falls through to camera zoom exactly as before.
+
+The bounds follow the vendor-list convention: the input arm lower-clamps
+only; the VIEW owns the authoritative max (`ui_state.
+middle_section_max_scroll`, published each frame from the occupied-width
+pre-pass - only the view can sum the panel widths, several of which are
+font-measured), clamps the offset in place BEFORE the walk (a panel
+close/reopen re-clamps a stale offset in the same frame, so the strip
+never renders shifted past its end), and the published max doubles as
+the arm's overflow gate (0 when the panels fit or none are open - a
+fitting strip never swallows the wheel). The offset itself is
+class-3 scroll state (UiState, off the timeline, reset wholesale on
+screen/world transition). The camera clamp region is unchanged: an
+overflowing strip covers the full width at any scroll position, so the
+occupied-width exclusion holds as-is.
+
+The scrollbar: the horizontal sibling of `emitScrollbar`
+(`emitHorizontalScrollbar` - pixel-based, the strip scrolls pixels), same
+placeholder styling + constants (the scrollbar-polish retune note covers
+it), drawn below the panels' bottom edge only while the strip overflows.
 
 ### UI state classification (GameState vs UiState)
 

@@ -378,9 +378,9 @@ pub fn view(
         // left-to-right, flush against the left edge of the screen, within the
         // band between the top and bottom bars. Each open panel with a builder
         // is placed at the current x cursor; `ui_gap` separates consecutive
-        // panels. Horizontal scrolling when panels exceed the screen width is
-        // not wired (`ui_state.middle_section_scroll_offset` exists); see TODO
-        // → UI Framework.
+        // panels. When the stack exceeds the screen width, shift+wheel
+        // scrolls it horizontally (the input arm; the clamp + max live
+        // below - see DESIGN → UI Framework → Middle-panel strip).
         buildMiddlePanels(
             &ui_elements,
             frame_allocator,
@@ -1353,7 +1353,22 @@ fn buildMiddlePanels(
     salvage_definitions: types.SalvageDefinitions,
 ) !void {
     const section = middleSectionRect();
-    var cursor_x: i32 = 0;
+    // The horizontal scroll: shift+wheel steps it (the input arm); the
+    // view owns the clamp + the authoritative max (the vendor-list
+    // convention - only the view knows the occupied width). Computed via
+    // the occupied-width pre-pass BEFORE the walk, so a panel close /
+    // reopen re-clamps the stale offset in the SAME frame - the walk
+    // below always renders a validly-shifted strip.
+    const occupied_width = middlePanelsOccupiedWidth(current_state, font_metrics);
+    const max_scroll = @max(0, occupied_width - types.reference_width);
+    const scroll = std.math.clamp(
+        session.ui_state.middle_section_scroll_offset,
+        0,
+        max_scroll,
+    );
+    session.ui_state.middle_section_scroll_offset = scroll;
+    session.ui_state.middle_section_max_scroll = max_scroll;
+    var cursor_x: i32 = -scroll;
     // The inventory panel's bounds when it renders this frame - the anchor
     // rect for the material-number anims (emitted after the loop so later
     // panels' backgrounds don't draw over the floating labels).
@@ -1481,6 +1496,24 @@ fn buildMiddlePanels(
             },
         }
         cursor_x += panel_width + ui.ui_gap;
+    }
+
+    // The horizontal scrollbar: same placeholder styling + constants as
+    // the vertical one, drawn BELOW the panels' bottom edge (the strip
+    // between the section content and the bottom bar), spanning the full
+    // width, only when the panels actually overflow.
+    if (max_scroll > 0) {
+        try ui.emitHorizontalScrollbar(
+            elements,
+            allocator,
+            .{
+                .x = 0,
+                .y = section.y + ui.middle_panel_height + ui.scrollbar_gap,
+            },
+            types.reference_width,
+            max_scroll,
+            session.ui_state.middle_section_scroll_offset,
+        );
     }
 
     // Material-count change numbers (+gain / -spend): emitted AFTER the
@@ -7630,4 +7663,143 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
         icon_origin.y + 4 * ui.inventory_slot_size + @divFloor(ui.inventory_slot_size - number_font_size, 2),
         spend_label.screen_position.y,
     );
+}
+
+test "middle panels: horizontal scroll applies the offset, clamps, and publishes the max" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var harness = test_harness.Harness.init(arena.allocator());
+
+    const font_metrics = ui.FontMetrics{ .base_size = 100, .advances = @as([95]i32, @splat(50)) };
+    const black: types.Color = .{ .r = 0, .g = 0, .b = 0 };
+    const theme: types.ActiveColorTheme = .{
+        .lightest = black,
+        .darkest = black,
+        .world_gradient = .{ .colors = @splat(black) },
+        .enemy_gradient = .{ .colors = @splat(black) },
+        .player_gradient = .{ .colors = @splat(black) },
+    };
+    var hub_state = GameState{
+        .screen = .hub,
+        .event_stack = &.{},
+        .player_data = .{},
+        .camera = null,
+        .editor = null,
+        .replay_viewer = null,
+        .campaign = null,
+        .mission = null,
+        .level = null,
+        .hub = .{},
+    };
+    // All five hub panels. The total is LAYOUT-INDEPENDENT overflow: the
+    // vendor panel's width is defined as the screen minus the inventory
+    // and gear widths, so the five-panel sum exceeds the screen by a
+    // constant no matter what the font metrics measure.
+    hub_state.ui_surfaces.open_middle_panels =
+        .{ .inventory, .gear, .skills, .gear_upgrading, .custom_missions, null };
+
+    var session = state.SessionState{};
+    var elements: std.ArrayList(ui.UiElement) = .empty;
+
+    // Frame 1 (no scroll): the max publishes as occupied - screen width,
+    // and the scrollbar (track + thumb) rides below the panels.
+    try buildMiddlePanels(
+        &elements,
+        arena.allocator(),
+        font_metrics,
+        &session,
+        &hub_state,
+        0,
+        theme,
+        &harness.weapon_type_definitions,
+        harness.upgrade_model,
+        harness.salvage_definitions,
+    );
+    const expected_max = middlePanelsOccupiedWidth(&hub_state, font_metrics) - types.reference_width;
+    try std.testing.expect(expected_max > 0);
+    try std.testing.expectEqual(expected_max, session.ui_state.middle_section_max_scroll);
+    try std.testing.expectEqual(@as(i32, 0), session.ui_state.middle_section_scroll_offset);
+    // The first panel is left-flush.
+    try std.testing.expectEqual(@as(i32, 0), elements.items[0].nine_slice_panel.screen_position.x);
+    // The strip's scrollbar is the LAST two elements (track + thumb), at
+    // the section's bottom strip.
+    const track = elements.items[elements.items.len - 2].solid_rect;
+    const thumb = elements.items[elements.items.len - 1].solid_rect;
+    const expected_track_y = ui.top_bar_height + ui.middle_panel_height + ui.scrollbar_gap;
+    try std.testing.expectEqual(types.ScreenPosition{ .x = 0, .y = expected_track_y }, track.screen_position);
+    try std.testing.expectEqual(types.reference_width, track.width);
+    try std.testing.expectEqual(ui.scrollbar_width, track.height);
+    // Zero offset: the thumb sits at the track's left edge.
+    try std.testing.expectEqual(@as(i32, 0), thumb.screen_position.x);
+
+    // Frame 2 (scrolled): the strip shifts left by the offset; the thumb
+    // slides proportionally along the track.
+    session.ui_state.middle_section_scroll_offset = 400;
+    elements.clearRetainingCapacity();
+    try buildMiddlePanels(
+        &elements,
+        arena.allocator(),
+        font_metrics,
+        &session,
+        &hub_state,
+        0,
+        theme,
+        &harness.weapon_type_definitions,
+        harness.upgrade_model,
+        harness.salvage_definitions,
+    );
+    try std.testing.expectEqual(-@as(i32, 400), elements.items[0].nine_slice_panel.screen_position.x);
+    const scrolled_thumb = elements.items[elements.items.len - 1].solid_rect;
+    try std.testing.expectEqual(
+        @divTrunc(400 * (types.reference_width - scrolled_thumb.width), expected_max),
+        scrolled_thumb.screen_position.x,
+    );
+
+    // Frame 3 (stale over-scroll): an offset past the max (a panel closed
+    // between frames) clamps back to the max.
+    session.ui_state.middle_section_scroll_offset = expected_max + 10_000;
+    elements.clearRetainingCapacity();
+    try buildMiddlePanels(
+        &elements,
+        arena.allocator(),
+        font_metrics,
+        &session,
+        &hub_state,
+        0,
+        theme,
+        &harness.weapon_type_definitions,
+        harness.upgrade_model,
+        harness.salvage_definitions,
+    );
+    try std.testing.expectEqual(expected_max, session.ui_state.middle_section_scroll_offset);
+    try std.testing.expectEqual(-expected_max, elements.items[0].nine_slice_panel.screen_position.x);
+
+    // Frame 4 (panels fit): only the inventory open - max publishes 0,
+    // the stale offset clamps to it, and NO scrollbar elements appear.
+    hub_state.ui_surfaces.open_middle_panels = .{ .inventory, null, null, null, null, null };
+    session.ui_state.middle_section_scroll_offset = 500;
+    elements.clearRetainingCapacity();
+    try buildMiddlePanels(
+        &elements,
+        arena.allocator(),
+        font_metrics,
+        &session,
+        &hub_state,
+        0,
+        theme,
+        &harness.weapon_type_definitions,
+        harness.upgrade_model,
+        harness.salvage_definitions,
+    );
+    try std.testing.expectEqual(@as(i32, 0), session.ui_state.middle_section_max_scroll);
+    try std.testing.expectEqual(@as(i32, 0), session.ui_state.middle_section_scroll_offset);
+    try std.testing.expectEqual(@as(i32, 0), elements.items[0].nine_slice_panel.screen_position.x);
+    for (elements.items) |element| {
+        const solid_rect = switch (element) {
+            .solid_rect => |rect| rect,
+            else => continue,
+        };
+        try std.testing.expect(!(solid_rect.height == ui.scrollbar_width and
+            solid_rect.screen_position.y == expected_track_y));
+    }
 }
