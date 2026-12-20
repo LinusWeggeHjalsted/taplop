@@ -954,8 +954,8 @@ pub fn emitScrollbar(
 /// (the shared scrollbar constants) sized PROPORTIONALLY to the visible
 /// slice of the total width and positioned by the pixel scroll offset.
 /// The middle-panel strip's scrollbar (view.zig) - pixel-based rather
-/// than row-based because the strip scrolls pixels (one inventory-slot
-/// step per wheel notch), not rows.
+/// than row-based because the strip scrolls pixels (two inventory-slot
+/// steps per wheel notch), not rows.
 pub fn emitHorizontalScrollbar(
     elements: *UiElementList,
     allocator: std.mem.Allocator,

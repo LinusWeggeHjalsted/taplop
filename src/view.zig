@@ -1571,9 +1571,9 @@ fn buildMaterialNumberLabels(
                 .text = label,
                 .screen_position = .{
                     .x = icon_origin.x + ui.inventory_slot_size + ui.ui_gap + travel,
-                    .y = icon_y + @divFloor(ui.inventory_slot_size - number_font_size, 2),
+                    .y = icon_y + @divFloor(ui.inventory_slot_size - material_number_font_size, 2),
                 },
-                .font_size = number_font_size,
+                .font_size = material_number_font_size,
                 // Gains read green, spends red - including the sign glyph.
                 .color = if (info.delta >= 0) ui.positive_color else ui.negative_color,
                 .outlined = true,
@@ -1992,6 +1992,12 @@ const effect_overlay_size_native: i32 = 90;
 const number_anim_duration_microseconds: u32 = 500_000;
 const number_travel_tiles: f32 = 0.5;
 const number_font_size: i32 = 112;
+
+/// Material-number label font size - HALF the combat numbers' (the
+/// combat number is a world-scale read; the material label sits beside
+/// 128px sidebar icons and reads proportionate at half). Tunable -
+/// eyeball in `zig build run`. See DESIGN → Animation.
+const material_number_font_size: i32 = @divTrunc(number_font_size, 2);
 
 /// Entity health bar. The bar + outline sprites are 155x31 native (cropped
 /// to the outline's opaque bbox and downscaled 0.5x from the 384x128 Unity
@@ -7630,7 +7636,7 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
     defer allocator.free(spend_text);
     const gain_label = elements.items[0].text_label;
     try std.testing.expectEqualStrings("+7", gain_label.text);
-    try std.testing.expectEqual(number_font_size, gain_label.font_size);
+    try std.testing.expectEqual(material_number_font_size, gain_label.font_size);
     try std.testing.expect(gain_label.outlined);
     try std.testing.expect(!gain_label.blocks_input);
     try std.testing.expectEqual(ui.positive_color, gain_label.color);
@@ -7646,7 +7652,7 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
         gain_label.screen_position.x,
     );
     try std.testing.expectEqual(
-        icon_origin.y + @divFloor(ui.inventory_slot_size - number_font_size, 2),
+        icon_origin.y + @divFloor(ui.inventory_slot_size - material_number_font_size, 2),
         gain_label.screen_position.y,
     );
 
@@ -7660,7 +7666,7 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
         spend_label.screen_position.x,
     );
     try std.testing.expectEqual(
-        icon_origin.y + 4 * ui.inventory_slot_size + @divFloor(ui.inventory_slot_size - number_font_size, 2),
+        icon_origin.y + 4 * ui.inventory_slot_size + @divFloor(ui.inventory_slot_size - material_number_font_size, 2),
         spend_label.screen_position.y,
     );
 }

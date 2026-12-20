@@ -1133,8 +1133,9 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
     a signed wallet change (`+N` gained / `-N` spent) horizontally to the
     right of the inventory sidebar's icon for the kind (the sidebar stacks
     vertically, so the free direction is x; gains tint green, spends red -
-    the tooltip-comparison color family; same font size + outline as the
-    combat numbers). `kind_index` is the `emit.material_kinds` display
+    the tooltip-comparison color family; half the combat numbers' font
+    size (a world-scale read vs a label beside 128px icons) + the same
+    outline). `kind_index` is the `emit.material_kinds` display
     order, and the anchor geometry is `inventoryMaterialSidebarOrigin`
     (panels.zig - the SAME helper the sidebar build uses, so the anim and
     the icon can't drift). Rendered by a post-panel pass in
