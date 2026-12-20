@@ -120,8 +120,8 @@ pub const UiState = struct {
     editor_theme_picker_scroll_offset: i32 = 0,
 
     /// Middle section horizontal scroll offset (reference px, positive =
-    /// scrolled right, toward later panels). Shift+wheel steps it one
-    /// inventory slot per notch (the input arm); the view clamps it against
+    /// scrolled right, toward later panels). Shift+wheel steps it two
+    /// inventory slots per notch (the input arm); the view clamps it against
     /// the authoritative upper bound and applies it to the left-flush panel
     /// cursor. Reset wholesale with the rest of UiState on screen/world
     /// transition (the live-loop reset block).

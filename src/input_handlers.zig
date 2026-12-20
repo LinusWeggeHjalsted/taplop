@@ -4671,8 +4671,10 @@ pub fn handleAnytimeInput(
         // it wins over every per-region wheel arm below (skills rows,
         // vendor list, custom missions) - shift+wheel over the skills
         // panel scrolls the strip, not the skill list. Wheel-up = earlier
-        // (left) panels, the level-tab window convention; one notch = one
-        // inventory-slot step. Lower clamp here; the upper bound is
+        // (left) panels, the level-tab window convention; one notch = two
+        // inventory-slot steps (the author's speed settle - one slot read
+        // as sluggish against the wide panels). Lower clamp here; the
+        // upper bound is
         // PUBLISHED by the view (`middle_section_max_scroll`,
         // buildMiddlePanels - the vendor-list convention, the view is the
         // only place that knows the occupied width), and it doubles as the
@@ -4683,7 +4685,7 @@ pub fn handleAnytimeInput(
             history.session.ui_state.middle_section_max_scroll > 0)
         {
             const delta: i32 = @intFromFloat(anytime.scroll_delta);
-            history.session.ui_state.middle_section_scroll_offset -= delta * ui.inventory_slot_size;
+            history.session.ui_state.middle_section_scroll_offset -= delta * (2 * ui.inventory_slot_size);
             if (history.session.ui_state.middle_section_scroll_offset < 0) {
                 history.session.ui_state.middle_section_scroll_offset = 0;
             }
@@ -8144,16 +8146,17 @@ test "shift+wheel scrolls the middle-panel strip horizontally (the most-specific
     history.current_state.screen = .hub;
 
     // The view published an overflow + shift is held: wheel-down steps the
-    // strip right one inventory slot per notch, wheel-up steps back, and
-    // the start pins at 0 (the lower clamp; the view owns the upper).
+    // strip right TWO inventory slots per notch (the speed settle), wheel-up
+    // steps back, and the start pins at 0 (the lower clamp; the view owns
+    // the upper).
     history.session.ui_state.middle_section_max_scroll = 1000;
     history.session.held_modifiers.shift = true;
     handleAnytimeInput(&history, .{ .scroll_delta = -1 }, null, pointer, &.{});
-    try std.testing.expectEqual(ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
-    handleAnytimeInput(&history, .{ .scroll_delta = -1 }, null, pointer, &.{});
     try std.testing.expectEqual(2 * ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
+    handleAnytimeInput(&history, .{ .scroll_delta = -1 }, null, pointer, &.{});
+    try std.testing.expectEqual(4 * ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
     handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});
-    try std.testing.expectEqual(ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
+    try std.testing.expectEqual(2 * ui.inventory_slot_size, history.session.ui_state.middle_section_scroll_offset);
     handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});
     try std.testing.expectEqual(@as(i32, 0), history.session.ui_state.middle_section_scroll_offset);
     handleAnytimeInput(&history, .{ .scroll_delta = 1 }, null, pointer, &.{});

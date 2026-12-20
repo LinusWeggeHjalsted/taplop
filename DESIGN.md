@@ -7641,7 +7641,8 @@ streamed at runtime but still downloaded).
 The in-game middle panels stack left-flush across the full screen width
 (`buildMiddlePanels`, one `ui_gap` between consecutive rendered panels);
 when the stack exceeds the screen, **shift+wheel scrolls it horizontally**
-- one inventory-slot step per notch, wheel-up = earlier (left) panels, the
+- two inventory-slot steps per notch (the author's speed settle; one read
+  as sluggish against the wide panels), wheel-up = earlier (left) panels, the
 level-tab window's direction convention. The settle behind the precedence:
 shift names a different AXIS, not a different target, so the arm slots
 FIRST in the wheel chain and wins over every per-region arm (skills rows,
