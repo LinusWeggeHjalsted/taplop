@@ -401,14 +401,14 @@ WEB COMPILES ≠ RUNS). `zig build` first.
   the second exe spins in window init forever). `timeout` is the hang
   guard, but a hung boot tells you nothing - check for a live instance
   before diagnosing the build. `drive.sh` warns; it does not gate. A
-  hung-boot stretch with NO live instance can also be plain X/GL
-  transient contention (hit once: five consecutive drives hung with a
-  clean tree, self-cleared without any code change - stash-tested
-  HEAD and a standalone stdio probe both implicated nothing; the
-  author was very likely playing the game at the same time, the exact
-  contention class). The FIRST question when drives hang: is someone
-  playing right now (native, web-in-browser, or another GL-heavy
-  app)? A live instance may not be findable via pgrep.
+  hung-boot stretch with NO live instance can also be GPU/driver
+  contention from ANY heavy app on the box - not just another game
+  instance (hit once: five consecutive drives hung with a clean tree
+  while the author played World of Warcraft; they self-cleared the
+  moment that session ended - stash-tested HEAD and a standalone
+  stdio probe both implicated nothing). The FIRST question when drives
+  hang: is something GPU-heavy running right now? A live instance
+  may not be findable via pgrep.
 - `printf '<commands>\nquit\n' | timeout 60 ./zig-out/bin/taplop` - the
   native window opens + renders real frames (a human can watch); commands
   drain one per frame; `timeout` is the hang guard. Prompts + the boot
