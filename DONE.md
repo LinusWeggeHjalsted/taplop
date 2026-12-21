@@ -465,6 +465,7 @@ working rules).
 - [Material-number anims - the tweened wallet-change labels next to the inventory sidebar](#material-number-anims---the-tweened-wallet-change-labels-next-to-the-inventory-sidebar)
 - [Middle-panel horizontal scroll - shift+wheel + the view-published max + the strip scrollbar](#middle-panel-horizontal-scroll---shiftwheel--the-view-published-max--the-strip-scrollbar)
 - [Prepared-skill tile-click confirm rides the shared bar + cooldown gate (live/replay asymmetry closed)](#prepared-skill-tile-click-confirm-rides-the-shared-bar--cooldown-gate-livereplay-asymmetry-closed)
+- [The console channel's semantic click verb - click_action](#the-console-channels-semantic-click-verb---clickaction)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26287,3 +26288,54 @@ promotion to release builds inherits a clean seam.
   prepared Slice against a Flash-Strike-only bar; Slice's definition
   exists, so the bar check is the only condition dropping it). The TODO
   line deleted in this commit (the lifecycle rule).
+
+## The console channel's semantic click verb - click_action
+
+The empirically-twice-motivated drive cost class (a carried native
+coordinate silently missed on web - the menu layouts differ by a
+button, and the one-command-per-frame read-ahead makes the miss
+confusing rather than loud) is dead by mechanism: drives click by
+SEMANTIC identity, not coordinates.
+
+- **The verb** (`click_action <name> [index]`, console.zig): the action
+  name is validated at parse time against the `types.Action` enum (the
+  same vocabulary `action <name>` and `report ui`'s per-button identity
+  use); WHICH buttons carry it is resolved at apply time against the
+  frame's rendered `ui_elements` - the same element list the click
+  dispatch hit-tests, so the click lands wherever the button actually IS
+  on THIS build. The ambiguity rule: a unique match clicks; N
+  same-action buttons (row buttons) require the 0-based index in
+  report-ui order; failures (no match, ambiguous without an index, index
+  out of range) print one line to the console output and merge nothing -
+  the drive reads the miss loudly, the exact silent-misfire class the
+  verb exists to kill. Success also reports ("click_action: clicked
+  new_game at 1920 1080").
+- **The synthesis**: one command = one frame's event list carrying the
+  whole click - pointer move + `mouse_button_down` + `mouse_button_up`
+  ("left", interned). Verified against the dispatch model first (the
+  update pass arms `pressed_button` on the press arm and fires
+  `applyAction` + the button payload on the release arm IN THE SAME
+  pass), so the genuine click path runs - no shortcut around the
+  pipeline. The position is remembered like `move` does, so later
+  pointer-relevant commands (press/release drag pairs, scroll) act at
+  the clicked spot.
+- **Hit-arrow buttons** (the world map's mission edges): their hit
+  region is the arrow's SAMPLED STROKE, not the rect (containsPoint
+  routes through `arrowContains`) - the click point is the stroke's
+  midpoint sample via the same `sampleArrow` hit-testing uses. A live
+  drive clicked a vertical edge whose midpoint coincides with the rect
+  center; the asymmetric-arrow unit test pins the branch properly
+  (clicks (150,0), not the rect center (200,200)).
+- **Scope**: buttons only. Slots (drag sources - a different dispatch),
+  sliders (drag semantics), and text fields keep the move/press/release
+  pattern; rows are covered (they are buttons with payloads + the index
+  disambiguation).
+- Tests: 1179 (was 1176) - parser (name + optional index; error cases in
+  the errors-name-the-problem table), apply-level resolution (the
+  unique/ambiguous/indexed/out-of-range/no-match shapes, the whole
+  click in one event list, the remembered position, the sink report),
+  and the hit-arrow stroke targeting. Live-drive verified end to end:
+  new_game click -> hub screen, the world-map edge click -> a mission
+  starts (screen: level), no-match error lines land in the drive log,
+  quit exits clean. The TODO line deleted in this commit (the
+  lifecycle rule).

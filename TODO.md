@@ -811,19 +811,6 @@ Done items in DONE.md. Open:
       the deploy) - the save/reopen path is pre-GL, so even the
       headless `node zig-out/web/taplop.js` route (AGENTS -> Running
       the Game) could cover it cheaply.
-- **A semantic click verb for the console channel (session
-      reflection)**: drives address buttons by raw coordinates from
-      `report ui`, and the native and web menu layouts differ by one
-      button (web's Export Game shifts every y) - a carried-over
-      coordinate misfires, and the one-command-per-frame read-ahead
-      makes the failure confusing rather than loud (cost several
-      debugging rounds this session; hit AGAIN in the material-number
-      session - a carried native New Game coordinate silently missed on
-      web, one wasted drive round - the motivation is now empirical
-      twice). A `click_action <name>` (or reported-index) verb resolved
-      against the interactive surfaces kills the class; the AGENTS rule
-      ("fresh report, then click") is the manual half, this is the
-      mechanism.
 - **A `scripts/drive.sh` that rebuilds before driving (session
       reflection, the documented trap's second recorded instance)**: the
       AGENTS "rebuild before driving" warning is prose, and prose did

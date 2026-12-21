@@ -95,6 +95,16 @@ pub const ConsoleCommand = union(enum) {
     /// button clicks use (context-free; the consumption sites gate
     /// themselves). Payload-less actions only (the keybind vocabulary).
     action: types.Action,
+    /// Click the interactive button carrying the action - resolved at
+    /// apply time against the frame's rendered surfaces (the same
+    /// element list the click dispatch hit-tests), so the click lands
+    /// wherever the button actually IS: native and web layouts differ,
+    /// and a carried-over coordinate silently misfires. The whole click
+    /// (pointer move + press + release) rides ONE frame's event list -
+    /// the update pass arms on press and fires on release in the same
+    /// pass, so the genuine click path runs. A unique match clicks; N
+    /// same-action buttons (row buttons) require the index.
+    click_action: ClickActionTarget,
     /// Hold commands while the game is ACTIVELY processing (a draining
     /// stack or a ticking wait - see `consoleCommandsMayFlow`); a drained
     /// or input-paused game (overlay / popup) releases. The pacing
@@ -127,6 +137,14 @@ pub const ConsoleCommand = union(enum) {
     pub const CommandInputId = union(enum) {
         key: IdText,
         mouse: IdText,
+    };
+
+    /// `click_action`'s target: the action every candidate button carries,
+    /// plus the optional 0-based index among the frame's same-action
+    /// buttons (report-ui order) when more than one does.
+    pub const ClickActionTarget = struct {
+        action: types.Action,
+        index: ?u32 = null,
     };
 
     pub const ReportKind = enum { ui, level };
@@ -217,6 +235,13 @@ const verb_table = [_]VerbEntry{
         .description = "fire a semantic action (the keybind vocabulary)",
         .examples = &.{"action escape"},
         .parse = parseAction,
+    },
+    .{
+        .name = "click_action",
+        .args = "<name> [index]",
+        .description = "click the button carrying the action, wherever it is (index picks among row buttons)",
+        .examples = &.{ "click_action new_game", "click_action toggle_load_save_menu" },
+        .parse = parseClickAction,
     },
     .{
         .name = "wait",
@@ -361,6 +386,22 @@ fn parseAction(_: []const u8, argument: []const u8) ParseOutcome {
     const action = std.meta.stringToEnum(types.Action, argument) orelse
         return formattedMessage("unknown action '{s}'", .{argument});
     return .{ .command = .{ .action = action } };
+}
+
+/// `click_action <name> [index]`: the action NAME is validated at parse
+/// time (it names an enum value); WHICH buttons carry it is a live-state
+/// question, resolved - and reported to the output sink - at apply time
+/// (the `dump` convention: apply-time errors are apply-time truth).
+fn parseClickAction(_: []const u8, argument: []const u8) ParseOutcome {
+    const name, const rest = splitFirstWord(argument);
+    if (name.len == 0) return staticMessage("click_action requires an action name (click_action new_game)");
+    const action = std.meta.stringToEnum(types.Action, name) orelse
+        return formattedMessage("unknown action '{s}'", .{name});
+    const index_text = std.mem.trim(u8, rest, " \t");
+    if (index_text.len == 0) return .{ .command = .{ .click_action = .{ .action = action } } };
+    const index = std.fmt.parseInt(u32, index_text, 10) catch
+        return formattedMessage("click_action index '{s}' is not a non-negative integer", .{index_text});
+    return .{ .command = .{ .click_action = .{ .action = action, .index = index } } };
 }
 
 fn parseWait(_: []const u8, argument: []const u8) ParseOutcome {
@@ -860,6 +901,20 @@ pub fn applyFrameCommand(
             history.session.force_render_next = true;
             break :blk mergeIntoPlatformInput(command.?, backend_input, arena);
         },
+        // A semantic click: resolve the named action against the frame's
+        // rendered buttons, then synthesize the whole click into this one
+        // frame's event list (a separate arm from `move` because the
+        // position is RESOLVED, not given).
+        .click_action => |target| blk: {
+            break :blk applyClickAction(
+                target,
+                queue,
+                history,
+                ui_elements,
+                backend_input,
+                arena,
+            );
+        },
         // Press/release/scroll/type/action. Mouse-button press/release
         // maintain the console's own held-button set (the gesture tracking
         // the no-command branch gates on). POINTER-RELEVANT commands (mouse
@@ -910,6 +965,125 @@ pub fn applyFrameCommand(
     // `promptDue`.
     if (promptDue(queue, command.?)) printPrompt(queue);
     return merged;
+}
+
+/// Resolve + fire one `click_action` command (the command variant's doc
+/// has the contract). Resolution failures write one line to the console
+/// output and merge nothing - a drive reads the miss loudly, the exact
+/// silent-misfire class (carried coordinates) this verb exists to kill.
+fn applyClickAction(
+    target: ConsoleCommand.ClickActionTarget,
+    queue: *ConsoleQueue,
+    history: *GameStateHistory,
+    ui_elements: []const ui.UiElement,
+    backend_input: PlatformInput,
+    arena: std.mem.Allocator,
+) PlatformInput {
+    // One pass: count the same-action buttons + remember the first
+    // match's click point (element order = report-ui order).
+    var match_count: usize = 0;
+    var first_point: types.ScreenPosition = .{ .x = 0, .y = 0 };
+    for (ui_elements) |element| {
+        if (element != .button) continue;
+        const button = element.button;
+        if (button.action != target.action) continue;
+        if (match_count == 0) first_point = buttonClickPoint(button);
+        match_count += 1;
+    }
+
+    // The resolution rule, errors first: no match, an ambiguous name
+    // without an index, an index past the matches.
+    if (match_count == 0) {
+        writeClickActionResult(
+            queue,
+            "click_action: no button carrying action '{s}' - 'report ui' lists the current surfaces",
+            .{@tagName(target.action)},
+        );
+        return backend_input;
+    }
+    if (target.index == null and match_count > 1) {
+        writeClickActionResult(
+            queue,
+            "click_action: {d} buttons carry action '{s}' - give the index (click_action {s} <n>, 0-based report-ui order)",
+            .{ match_count, @tagName(target.action), @tagName(target.action) },
+        );
+        return backend_input;
+    }
+    const chosen_index = target.index orelse 0;
+    if (chosen_index >= match_count) {
+        writeClickActionResult(
+            queue,
+            "click_action: index {d} out of range - {d} button(s) carry action '{s}'",
+            .{ chosen_index, match_count, @tagName(target.action) },
+        );
+        return backend_input;
+    }
+
+    // The chosen button's click point: the first pass already found
+    // index 0; an indexed pick is a second short walk to that match.
+    var click_point = first_point;
+    if (chosen_index > 0) {
+        var seen: usize = 0;
+        for (ui_elements) |element| {
+            if (element != .button) continue;
+            const button = element.button;
+            if (button.action != target.action) continue;
+            if (seen == chosen_index) {
+                click_point = buttonClickPoint(button);
+                break;
+            }
+            seen += 1;
+        }
+    }
+
+    // The click itself: pointer move + press + release in ONE frame's
+    // event list (the update pass arms on press and fires on release in
+    // the same pass - the same click code a hardware release runs). The
+    // position is remembered like `move` does, so later pointer-relevant
+    // commands (a press/release drag pair, scroll) act at the clicked
+    // spot.
+    const position = input.PointerPosition{
+        .x = @floatFromInt(click_point.x),
+        .y = @floatFromInt(click_point.y),
+    };
+    queue.pointer_position = position;
+    history.session.force_render_next = true;
+    writeClickActionResult(
+        queue,
+        "click_action: clicked {s} at {d} {d}",
+        .{ @tagName(target.action), click_point.x, click_point.y },
+    );
+    var merged = backend_input;
+    merged.events = appendEvent(arena, merged.events, .{ .mouse_move = position });
+    merged.events = appendEvent(arena, merged.events, .{ .mouse_button_down = internedInputId("left") });
+    merged.events = appendEvent(arena, merged.events, .{ .mouse_button_up = internedInputId("left") });
+    return merged;
+}
+
+/// The point on a button a genuine click resolves at: the bounds center,
+/// except hit-arrow buttons (the world map's edge buttons) - their hit
+/// region is the arrow's SAMPLED STROKE, not the rect, so the click point
+/// is the stroke's midpoint sample (the same sampler hit-testing uses -
+/// see `sampleArrow`).
+fn buttonClickPoint(button: ui.Button) types.ScreenPosition {
+    if (button.hit_arrow) |arrow| {
+        var samples: [ui.arrow_sample_count + 1]types.ScreenPosition = undefined;
+        ui.sampleArrow(arrow, &samples);
+        return samples[ui.arrow_sample_count / 2];
+    }
+    return .{
+        .x = button.screen_position.x + @divTrunc(button.width, 2),
+        .y = button.screen_position.y + @divTrunc(button.height, 2),
+    };
+}
+
+/// One best-effort line to the console output - `click_action`'s
+/// resolution report (apply-time truth, the `dump` convention).
+fn writeClickActionResult(queue: *ConsoleQueue, comptime format: []const u8, args: anytype) void {
+    if (queue.outputWriter()) |output| {
+        output.print(format ++ "\n", args) catch return;
+        output.flush() catch return;
+    }
 }
 
 /// Whether any mouse button is currently held (the game-side held model -
@@ -965,8 +1139,9 @@ fn mergeIntoPlatformInput(
             merged.actions = actions;
         },
         // Not input commands - applyFrameCommand handles them (the waits
-        // never reach here either).
-        .wait, .wait_idle, .dump, .report, .help, .inputs, .quit => {},
+        // never reach here either; click_action resolves + merges inside
+        // its own arm there).
+        .wait, .wait_idle, .dump, .report, .help, .inputs, .quit, .click_action => {},
     }
     return merged;
 }
@@ -1765,6 +1940,9 @@ test "parseCommandLine: errors name the problem" {
         .{ .line = "press LEFT", .contains = "input id 'LEFT' names an input no platform mapping can produce" },
         .{ .line = "action wiggle", .contains = "unknown action 'wiggle'" },
         .{ .line = "action", .contains = "action requires an action name" },
+        .{ .line = "click_action", .contains = "click_action requires an action name" },
+        .{ .line = "click_action wiggle", .contains = "unknown action 'wiggle'" },
+        .{ .line = "click_action new_game x", .contains = "click_action index 'x' is not a non-negative integer" },
         .{ .line = "move 640", .contains = "move requires exactly two numbers" },
         .{ .line = "move 640 360 12", .contains = "move requires exactly two numbers" },
         .{ .line = "move a b", .contains = "move x 'a' is not a number" },
@@ -1954,6 +2132,127 @@ test "mergeIntoPlatformInput: input commands append to the backend's frame" {
         try std_testing.expectEqual(@as(usize, 1), merged.events.len);
         try std_testing.expectEqualStrings("hi", merged.text_characters);
     }
+}
+
+test "parseCommandLine: click_action parses name + optional index" {
+    // Name-only: index stays null (a unique match is implied).
+    const unique = parseCommandLine("click_action new_game");
+    try std_testing.expect(unique.command.click_action.action == .new_game);
+    try std_testing.expect(unique.command.click_action.index == null);
+
+    // Name + index (the row-button disambiguation).
+    const indexed = parseCommandLine("click_action new_game 2");
+    try std_testing.expect(indexed.command.click_action.action == .new_game);
+    try std_testing.expectEqual(@as(u32, 2), indexed.command.click_action.index.?);
+}
+
+test "applyFrameCommand: click_action resolves the button + synthesizes the whole click" {
+    const test_harness = @import("test_harness.zig");
+    var backing = std.heap.ArenaAllocator.init(std_testing.allocator);
+    defer backing.deinit();
+    var harness = test_harness.Harness.init(backing.allocator());
+    var history = harness.newHistory(null);
+    test_harness.runToIdle(&history);
+
+    // Two same-action row buttons + one unique-action button: every
+    // resolution-rule shape in one fixture. Element order = report-ui
+    // order, so index 1 is the second row button.
+    const elements = [_]ui.UiElement{
+        .{ .button = .{ .action = .start_custom_mission, .screen_position = .{ .x = 0, .y = 0 }, .width = 100, .height = 50 } },
+        .{ .button = .{ .action = .start_custom_mission, .screen_position = .{ .x = 0, .y = 100 }, .width = 100, .height = 50 } },
+        .{ .button = .{ .action = .new_game, .screen_position = .{ .x = 500, .y = 0 }, .width = 200, .height = 80 } },
+    };
+
+    var queue: ConsoleQueue = .{};
+    var sink: std.Io.Writer.Allocating = .init(std_testing.allocator);
+    defer sink.deinit();
+    queue.output_sink = &sink;
+    const backend_input = PlatformInput{ .events = &.{}, .viewport = .{ .width = 1280, .height = 1080 } };
+
+    // Unique match: the whole click (move + press + release) in ONE
+    // frame's event list, at the resolved button's center (600, 40).
+    queue.push(parseCommandLine("click_action new_game").command);
+    const merged = applyFrameCommand(&queue, backend_input, backing.allocator(), &history, &no_dump_root, &elements, .{ .position = .{ .x = 0, .y = 0 } }, 1.0);
+    try std_testing.expectEqual(@as(usize, 3), merged.events.len);
+    try std_testing.expectEqual(@as(f32, 600), merged.events[0].mouse_move.x);
+    try std_testing.expectEqual(@as(f32, 40), merged.events[0].mouse_move.y);
+    try std_testing.expectEqualStrings("left", merged.events[1].mouse_button_down);
+    try std_testing.expectEqualStrings("left", merged.events[2].mouse_button_up);
+    // The position is remembered (later pointer-relevant commands act
+    // there) + the resolution report lands in the output.
+    try std_testing.expectEqual(@as(f32, 600), queue.pointer_position.?.x);
+    try std_testing.expect(std.mem.indexOf(u8, sink.written(), "clicked new_game at 600 40") != null);
+
+    // Ambiguous without an index: reported, nothing merged.
+    sink.clearRetainingCapacity();
+    queue.push(parseCommandLine("click_action start_custom_mission").command);
+    const ambiguous = applyFrameCommand(&queue, backend_input, backing.allocator(), &history, &no_dump_root, &elements, .{ .position = .{ .x = 0, .y = 0 } }, 1.0);
+    try std_testing.expectEqual(@as(usize, 0), ambiguous.events.len);
+    try std_testing.expect(std.mem.indexOf(u8, sink.written(), "2 buttons carry action 'start_custom_mission'") != null);
+
+    // Indexed: the second row button's center (50, 125).
+    sink.clearRetainingCapacity();
+    queue.push(parseCommandLine("click_action start_custom_mission 1").command);
+    const indexed = applyFrameCommand(&queue, backend_input, backing.allocator(), &history, &no_dump_root, &elements, .{ .position = .{ .x = 0, .y = 0 } }, 1.0);
+    try std_testing.expectEqual(@as(usize, 3), indexed.events.len);
+    try std_testing.expectEqual(@as(f32, 50), indexed.events[0].mouse_move.x);
+    try std_testing.expectEqual(@as(f32, 125), indexed.events[0].mouse_move.y);
+
+    // Index out of range: reported, nothing merged.
+    sink.clearRetainingCapacity();
+    queue.push(parseCommandLine("click_action start_custom_mission 2").command);
+    const out_of_range = applyFrameCommand(&queue, backend_input, backing.allocator(), &history, &no_dump_root, &elements, .{ .position = .{ .x = 0, .y = 0 } }, 1.0);
+    try std_testing.expectEqual(@as(usize, 0), out_of_range.events.len);
+    try std_testing.expect(std.mem.indexOf(u8, sink.written(), "index 2 out of range") != null);
+
+    // No button carries the action: reported, nothing merged.
+    sink.clearRetainingCapacity();
+    queue.push(parseCommandLine("click_action escape").command);
+    const no_match = applyFrameCommand(&queue, backend_input, backing.allocator(), &history, &no_dump_root, &elements, .{ .position = .{ .x = 0, .y = 0 } }, 1.0);
+    try std_testing.expectEqual(@as(usize, 0), no_match.events.len);
+    try std_testing.expect(std.mem.indexOf(u8, sink.written(), "no button carrying action 'escape'") != null);
+}
+
+test "applyFrameCommand: click_action targets the arrow stroke for hit-arrow buttons" {
+    const test_harness = @import("test_harness.zig");
+    var backing = std.heap.ArenaAllocator.init(std_testing.allocator);
+    defer backing.deinit();
+    var harness = test_harness.Harness.init(backing.allocator());
+    var history = harness.newHistory(null);
+    test_harness.runToIdle(&history);
+
+    // A world-map-style edge button: the hit region is the arrow's sampled
+    // STROKE (the rect is only the bounds identity), so the rect center
+    // would miss. A straight-line bezier makes the stroke midpoint
+    // deterministic: B(0.5) = (p0 + 3*p1 + 3*p2 + p3) / 8 = (150, 0).
+    const elements = [_]ui.UiElement{
+        .{ .button = .{
+            .action = .new_game,
+            .screen_position = .{ .x = 0, .y = 0 },
+            .width = 400,
+            .height = 400,
+            .hit_arrow = .{
+                .start = .{ .x = 0, .y = 0 },
+                .control_start = .{ .x = 100, .y = 0 },
+                .control_end = .{ .x = 200, .y = 0 },
+                .end = .{ .x = 300, .y = 0 },
+                .width = 20,
+            },
+        } },
+    };
+
+    var queue: ConsoleQueue = .{};
+    var sink: std.Io.Writer.Allocating = .init(std_testing.allocator);
+    defer sink.deinit();
+    queue.output_sink = &sink;
+    const backend_input = PlatformInput{ .events = &.{}, .viewport = .{ .width = 1280, .height = 1080 } };
+
+    queue.push(parseCommandLine("click_action new_game").command);
+    const merged = applyFrameCommand(&queue, backend_input, backing.allocator(), &history, &no_dump_root, &elements, .{ .position = .{ .x = 0, .y = 0 } }, 1.0);
+    // The stroke's midpoint sample, NOT the rect center (200, 200).
+    try std_testing.expectEqual(@as(f32, 150), merged.events[0].mouse_move.x);
+    try std_testing.expectEqual(@as(f32, 0), merged.events[0].mouse_move.y);
+    try std_testing.expect(std.mem.indexOf(u8, sink.written(), "clicked new_game at 150 0") != null);
 }
 
 test "foldInjectedActions: applies the merged action at the button seam" {
