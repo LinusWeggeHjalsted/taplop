@@ -81,6 +81,13 @@ Hygiene rules that keep the above true in practice:
   surfaced by `scripts/test.sh` (the dash-sweep posture). What it cannot
   catch is stale status prose ("build not started" over built work);
   that class is only caught by reading the section a bullet points at.
+- **Docs stay impersonal** - no references to the author or the author's
+  system in any of the four docs: no real software names for what was
+  running on the box, no specific hardware, no "the author was doing
+  X". Describe the CLASS ("a GPU-heavy app", "a friend's machine")
+  so the lesson generalizes and the docs stay about the project.
+  Historical entries are not retroactively rewritten (DONE.md is an
+  archive), but new prose follows this rule.
 
 > **Collaboration style** (small steps, pause at checkpoints, surface
 > tradeoffs, clarifying questions, stay inside the cwd) lives in
@@ -404,8 +411,8 @@ WEB COMPILES ≠ RUNS). `zig build` first.
   hung-boot stretch with NO live instance can also be GPU/driver
   contention from ANY heavy app on the box - not just another game
   instance (hit once: five consecutive drives hung with a clean tree
-  while the author played World of Warcraft; they self-cleared the
-  moment that session ended - stash-tested HEAD and a standalone
+  while an unrelated GPU-heavy game ran; the stretch ended when it
+  closed - stash-tested HEAD and a standalone
   stdio probe both implicated nothing). The FIRST question when drives
   hang: is something GPU-heavy running right now? A live instance
   may not be findable via pgrep.
@@ -445,10 +452,10 @@ WEB COMPILES ≠ RUNS). `zig build` first.
   code, not just the output (the hung-run lesson).
 - Piped runs write REAL FILES into the persistent dir
   (`~/.local/share/taplop/`; `$XDG_DATA_HOME/taplop` when set) - the
-  author's PERSONAL files live there. ALWAYS drive with a scratch dir
+  player's PERSONAL files live there. ALWAYS drive with a scratch dir
   (`--data-dir /tmp/taplop-drive`, or `$TAPLOP_DATA`) so drives never
   touch the real one (the hard way: a cleanup glob after a
-  personal-dir drive once deleted the author's saves). Never
+  personal-dir drive once deleted real saves). Never
   broad-glob the real dir - check mtimes before removing anything
   there.
 

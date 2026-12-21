@@ -26378,11 +26378,11 @@ wrapper; the raw-pattern bullets stay as the mechanism's documentation.
   evdev + dri fds open (the game boots fine); then the same binary
   matrix - plain pipe, back-to-back instances, fifo - all passing 6
   consecutive times. Conclusion: GPU/driver contention from an
-  unrelated heavy app - CONFIRMED by the author: World of Warcraft
-  was running during the hang stretch and nothing else changed; every
-  failing drive was a new raylib window init waiting on a GL context
-  while the GPU (radeonsi) was saturated, and the stretch ended with
-  the play session. Not a second taplop instance (hence the empty
+  unrelated heavy app - CONFIRMED after the fact: a GPU-heavy game
+  was running on the box during the hang stretch and nothing else
+  changed; every failing drive was a new raylib window init waiting on
+  a GL context while the GPU was saturated, and the stretch ended
+  when the game closed. Not a second taplop instance (hence the empty
   pgrep) - ANY GPU-heavy app on the box can starve window init.
   Kept as an AGENTS
   note (check for a live instance first; a clean-tree hang stretch can
