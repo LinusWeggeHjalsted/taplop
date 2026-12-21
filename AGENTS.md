@@ -404,7 +404,11 @@ WEB COMPILES ≠ RUNS). `zig build` first.
   hung-boot stretch with NO live instance can also be plain X/GL
   transient contention (hit once: five consecutive drives hung with a
   clean tree, self-cleared without any code change - stash-tested
-  HEAD and a standalone stdio probe both implicated nothing).
+  HEAD and a standalone stdio probe both implicated nothing; the
+  author was very likely playing the game at the same time, the exact
+  contention class). The FIRST question when drives hang: is someone
+  playing right now (native, web-in-browser, or another GL-heavy
+  app)? A live instance may not be findable via pgrep.
 - `printf '<commands>\nquit\n' | timeout 60 ./zig-out/bin/taplop` - the
   native window opens + renders real frames (a human can watch); commands
   drain one per frame; `timeout` is the hang guard. Prompts + the boot

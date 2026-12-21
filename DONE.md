@@ -26378,7 +26378,11 @@ wrapper; the raw-pattern bullets stay as the mechanism's documentation.
   evdev + dri fds open (the game boots fine); then the same binary
   matrix - plain pipe, back-to-back instances, fifo - all passing 6
   consecutive times. Conclusion: environment-transient X/GL contention
-  (the second-instance warning class), self-cleared. Kept as an AGENTS
+  (the second-instance warning class), self-cleared - CONFIRMED in
+  hindsight: the author was very likely playing the game
+  (web-in-browser or another GL app, hence the empty pgrep) during
+  the hang stretch; every failing drive was a second instance hanging
+  in window init against the live render load. Kept as an AGENTS
   note (check for a live instance first; a clean-tree hang stretch can
   be transient) so the next occurrence gets 30 seconds of suspicion,
   not an hour. One std fact worth keeping from the probe detour:
