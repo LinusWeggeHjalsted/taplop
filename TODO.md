@@ -811,17 +811,6 @@ Done items in DONE.md. Open:
       the deploy) - the save/reopen path is pre-GL, so even the
       headless `node zig-out/web/taplop.js` route (AGENTS -> Running
       the Game) could cover it cheaply.
-- **A `scripts/drive.sh` that rebuilds before driving (session
-      reflection, the documented trap's second recorded instance)**: the
-      AGENTS "rebuild before driving" warning is prose, and prose did
-      not stop the material-number session from driving a STALE exe
-      after test-only edits (the drive "verified" code the binary did
-      not contain; one wasted debugging round on anims that "never
-      queue"). The `test.sh` pattern applied to drives: a wrapper that
-      runs `zig build` then pipes the script into the exe (with the
-      scratch-dir + timeout rules baked in), making the habit
-      structural. Bonus: it can assert the exe mtime is newer than the
-      newest src change, catching the class outright.
 - **A minimal-campaign fixture helper for campaign tests (session
       reflection)**: campaign-editor tests keep re-learning the same
       fixture shapes - seed the campaign at its CANONICAL dir name or

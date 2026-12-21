@@ -380,17 +380,31 @@ WEB COMPILES ≠ RUNS). `zig build` first.
 
 ### Launching a drive
 
+- **`scripts/drive.sh '<commands>'` is the one-shot wrapper** - the
+  rules below baked in so they are structural, not prose: it rebuilds
+  first (`zig build`), drives with a fresh scratch data dir (`--data-dir`
+  to reuse one across runs), auto-appends `quit` so the exe always
+  exits, applies the `timeout` hang guard (default 60s, `--timeout N`),
+  warns about a live instance, and propagates the exit code (124 = a
+  hung run). The commands are one argument; literal newlines work.
+  Prefer `click_action` over carried coordinates (the semantic click
+  verb - a resolved click cannot misfire across native/web layouts).
 - **Rebuild before driving** (`zig build`, not just `zig build test`):
   the test suite rebuilds the test binary only, so `zig-out/bin/taplop`
   can be a STALE exe - a drive after test-only changes "verifies" code
   the binary does not contain (hit once mid-session: the drive passed,
-  the fix wasn't in the exe).
+  the fix wasn't in the exe). `drive.sh` makes this structural; the
+  bullet stays because the raw pattern below still exists.
 - **Close any running instance first** (yours or a player's) - a second
   instance's `initWindow` can hang indefinitely against a live one's
   render loop (observed with an uncapped-fps instance saturating GL/X;
   the second exe spins in window init forever). `timeout` is the hang
   guard, but a hung boot tells you nothing - check for a live instance
-  before diagnosing the build.
+  before diagnosing the build. `drive.sh` warns; it does not gate. A
+  hung-boot stretch with NO live instance can also be plain X/GL
+  transient contention (hit once: five consecutive drives hung with a
+  clean tree, self-cleared without any code change - stash-tested
+  HEAD and a standalone stdio probe both implicated nothing).
 - `printf '<commands>\nquit\n' | timeout 60 ./zig-out/bin/taplop` - the
   native window opens + renders real frames (a human can watch); commands
   drain one per frame; `timeout` is the hang guard. Prompts + the boot

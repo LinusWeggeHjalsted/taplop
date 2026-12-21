@@ -466,6 +466,7 @@ working rules).
 - [Middle-panel horizontal scroll - shift+wheel + the view-published max + the strip scrollbar](#middle-panel-horizontal-scroll---shiftwheel--the-view-published-max--the-strip-scrollbar)
 - [Prepared-skill tile-click confirm rides the shared bar + cooldown gate (live/replay asymmetry closed)](#prepared-skill-tile-click-confirm-rides-the-shared-bar--cooldown-gate-livereplay-asymmetry-closed)
 - [The console channel's semantic click verb - click_action](#the-console-channels-semantic-click-verb---clickaction)
+- [scripts/drive.sh - the one-shot drive wrapper](#scriptsdrivesh---the-one-shot-drive-wrapper)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26339,3 +26340,50 @@ SEMANTIC identity, not coordinates.
   starts (screen: level), no-match error lines land in the drive log,
   quit exits clean. The TODO line deleted in this commit (the
   lifecycle rule).
+
+## scripts/drive.sh - the one-shot drive wrapper
+
+The "rebuild before driving" rule was prose, and prose did not stop the
+material-number session from driving a stale exe. The `test.sh` pattern
+applied to drives: `scripts/drive.sh '<commands>'` runs `zig build`
+first, pipes the script into the exe with a FRESH scratch data dir
+(`--data-dir` reuses one for multi-step flows), auto-appends `quit` when
+the script lacks it (the exe always exits - the exit code is the drive's
+verdict), hangs-guarded by `timeout` (default 60s, `--timeout N`), warns
+about a live instance (the documented window-init hang cause), and
+propagates the exit code (124 = a hung run, named in the failure hint).
+AGENTS -> Running the Game -> Launching a drive now points at the
+wrapper; the raw-pattern bullets stay as the mechanism's documentation.
+
+- **The mtime assert was rejected** (the TODO's "bonus"): zig build is
+  content-hash-authoritative - a touched-but-unchanged file rebuilds
+  nothing (correctly), so an exe-older-than-newest-mtime check would
+  false-positive exactly there. The rebuild itself is the whole
+  mechanism.
+- **Verification**: live drives through the wrapper - a `report ui ->
+  click_action toggle_editor_browser -> dump` flow end to end (exit 0,
+  the browser overlay open), and the auto-quit path (a script without a
+  trailing quit still exits clean). Diagnostics land on stderr, drive
+  output on stdout; a merged `> log 2>&1` capture can interleave/clobber
+  the two (the game's std machinery writes from offset 0 of its own
+  fresh open - reproduced with the RAW documented pipeline, so
+  pre-existing and cosmetic; split captures are clean).
+- **A transient-hang stretch, investigated and dismissed**: five
+  consecutive drives (pipes, pty, fifo) hung with zero output while
+  this session's click_action change was uncommitted - alarming, since
+  the last drive before it had worked. The isolation ladder: the same
+  hang on stash-tested HEAD (not the change); a standalone
+  Threaded.init + stdin-reader probe reading lines + EOF correctly
+  (not the reader pattern); /proc showing a live render loop with
+  evdev + dri fds open (the game boots fine); then the same binary
+  matrix - plain pipe, back-to-back instances, fifo - all passing 6
+  consecutive times. Conclusion: environment-transient X/GL contention
+  (the second-instance warning class), self-cleared. Kept as an AGENTS
+  note (check for a live instance first; a clean-tree hang stretch can
+  be transient) so the next occurrence gets 30 seconds of suspicion,
+  not an hour. One std fact worth keeping from the probe detour:
+  `std.debug.print` in 0.17 routes through the async default debug Io -
+  prints from a short-lived thread can be LOST on process exit (the
+  instrumentation prints vanished while the driven commands worked);
+  diagnostics that must survive need the flushed writer, not
+  debug.print.
