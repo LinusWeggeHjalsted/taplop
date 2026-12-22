@@ -318,10 +318,14 @@ pub const EditorEvent = union(enum) {
     // Closing a closed picker is a graceful no-op (crafted logs).
     editor_close_picker: void,
     // Import a loadout into the editor player (the player inspector's
-    // Import buttons): the session's player data, or the new-game default
-    // save when the session has none. Handled INLINE in processEvent -
-    // the default-save read needs the reconstruction cache.
+    // Import buttons): the session's player data, falling back to the
+    // persistent autosave with no session (a missing autosave is a
+    // recoverable error, not a fallback). Handled INLINE in processEvent -
+    // the save reads need the reconstruction cache.
     editor_import_player: void,
+    // The New player import (the shipped data/new_player.txt default
+    // save): same inline handling + same reason.
+    editor_import_new_player: void,
     // The Max player import (data/max_player.txt - the author-times tool
     // for official missions): same inline handling + same reason.
     editor_import_max_player: void,
@@ -1323,10 +1327,15 @@ pub const PlayerInputEvent = union(enum) {
         mission_path: []const u8,
     },
     // Player inspector Import-button click: copy the session's player data
-    // (or, with none, the new-game default save) into the editor player
-    // loadout. The handler pushes `editor_import_player` - the loadout
-    // fields ride GameState, so the import is on the undo timeline.
+    // (falling back to the persistent autosave with no session) into the
+    // editor player loadout. The handler pushes `editor_import_player` -
+    // the loadout fields ride GameState, so the import is on the undo
+    // timeline.
     player_import_editor_player: void,
+    // Player inspector New-player Import-button click (the shipped
+    // data/new_player.txt default save): pushes
+    // `editor_import_new_player`.
+    player_import_editor_new_player: void,
     // Player inspector Max-player Import-button click (the shipped
     // data/max_player.txt loadout): pushes `editor_import_max_player`.
     player_import_editor_max_player: void,

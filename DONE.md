@@ -9327,6 +9327,59 @@ correctly rejected it. The guard isn't test friction; it's the parser's
 footprint-in-bbox invariant doing its job. The scenario was rebuilt on
 a 512×512 (2×2-grid) type.
 
+### Player inspector import: the autosave source + three stacked buttons
+
+Author-reported painpoint: opening the mission editor straight from the
+main menu and clicking the inspector's Player data import pulled the
+SHIPPED default save (data/new_player.txt) even when a real autosave
+existed - the no-session check keyed on `current_campaign_uuid`, and a
+fresh editor launch has none, so the fallback fired. The workaround was
+exit-to-menu, Continue, re-enter the editor.
+
+The settle (agreed with the author):
+
+- **Player data precedence is session → autosave → error.** With a
+campaign loaded the session's live data wins (it can be AHEAD of the
+last autosave; after Continue it IS the autosave anyway). With no
+session, the import reads the persistent autosave
+(`writers.autosave_path`) - the bytes Continue would load - as a READ
+source: `current.player_data` is never written (an editor-scoped
+recorded event quietly populating campaign session state would be a
+surprise, and the main menu's Continue would read as half-fired).
+- **A missing autosave is a recoverable error, not a silent fallback.**
+Surfaced via `failReconstructionRead` (popup + load-error revert - the
+revert trims the failed transaction from the log, so replay never
+revisits the branch); the message points at the new button.
+- **The default save is promoted to its own New player button**
+(`import_editor_new_player` → `player_import_editor_new_player` →
+`editor_import_new_player` → `importEditorPlayer(.new_player)` - the
+same funnel as the siblings; the replay validator arm covers all
+three). With an explicit button, the Player data path no longer needs
+the new_player.txt fallback it silently carried.
+- **Layout**: the two half-width side-by-side buttons became THREE
+stacked full-width rows (label line + 3 button units - the
+`.import_player` entry grew from 2 row units to 4;
+`inspectorImportButtonRect` is `inspectorControlRect`'s shape at a row
+offset).
+- **Replay-safety**: the autosave read rides
+`readReconstructionFileOptional` - the absent-marker primitive (the
+mission level-count probe's) - so the recorded import replays
+identically whether the autosave existed or not, even if the file
+appears on disk later.
+
+Tests: 1181 (was 1179) - the autosave import (planted via
+`writePlayerSaveToFile` into the harness's scratch persistent dir;
+loadout copied, session player_data untouched), the no-session +
+no-autosave recoverable error (manual drain stopping on load_error -
+the autosave tests' pattern; popup set, loadout untouched), the New
+player import (the old fallback expectations moved to the new source),
+and the UI census (all three buttons). Live-drive verified: the three
+buttons render stacked + clickable; no-autosave click pops the error
+and dismisses; a planted autosave imports (session uuid stays empty);
+New player imports Starter Sword; Max player unchanged (its weapons
+live in the inventory by design - a null main_hand there is
+pre-existing, not a regression).
+
 ## Level editor settings sidebar - slice 1: gradient-override model
 
 The settings sidebar's data model (the slice that DESIGN → Level Editor →

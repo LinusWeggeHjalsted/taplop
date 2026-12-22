@@ -22,6 +22,7 @@ const ui = @import("ui.zig");
 const parser = @import("parser.zig");
 const loaders = @import("loaders.zig");
 const zip_writer = @import("zip_writer.zig");
+const writers = @import("writers.zig");
 const session_log = @import("session_log.zig");
 const validation_replay = @import("validation_replay.zig");
 const content_hash = @import("content_hash.zig");
@@ -5851,7 +5852,7 @@ test "player_import_editor_player: copies the session player data, undo reverts,
     try testing.expectEqualStrings("Spare Dagger", player_entity.inventory.slots[0].?.weapon.name);
 }
 
-test "player_import_editor_player: no session data imports the new-game default save" {
+test "player_import_editor_player: no session data imports the persistent autosave" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
     var harness = Harness.init(backing.allocator());
@@ -5859,13 +5860,87 @@ test "player_import_editor_player: no session data imports the new-game default 
     const levels = [_]types.EditorLevel{.{}};
     var history = harness.newHistory(editorStartingState(&levels));
     runToIdle(&history);
-    // Fresh session: player_data empty (no campaign uuid) - the import falls back
-    // to data/new_player.txt.
+    // Fresh session: player_data empty (no campaign uuid) - the import
+    // reads the persistent autosave instead (the bytes Continue would
+    // load).
     try testing.expectEqual(@as(usize, 0), history.current_state.player_data.current_campaign_uuid.len);
+
+    // Plant an autosave in the harness's scratch persistent dir: a live
+    // campaign save with a named main hand.
+    var saved: types.PlayerData = .{ .current_campaign_uuid = "campaign" };
+    saved.main_hand_weapon = .{
+        .name = "Autosave Sword",
+        .weapon_type = .sword,
+        .weapon_damage = 7,
+    };
+    writers.writePlayerSaveToFile(
+        history.file_source,
+        writers.autosave_path,
+        saved,
+        backing.allocator(),
+    ) catch @panic("failed to plant the autosave");
 
     event_push.pushEvents(
         &history.current_state,
         &.{.{ .editor_event = .editor_import_player }},
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+
+    const template = history.current_state.editor.?.player_def.template;
+    try testing.expectEqualStrings("Player", template.name);
+    try testing.expectEqualStrings("Autosave Sword", template.main_hand_weapon.?.name);
+    try testing.expectEqual(@as(u32, 7), template.main_hand_weapon.?.weapon_damage);
+    // The autosave is a READ source, not a session load - the session's
+    // (empty) player data is untouched.
+    try testing.expectEqual(@as(usize, 0), history.current_state.player_data.current_campaign_uuid.len);
+}
+
+test "player_import_editor_player: no session data and no autosave is recoverable (popup, no import)" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+
+    const levels = [_]types.EditorLevel{.{}};
+    var history = harness.newHistory(editorStartingState(&levels));
+    runToIdle(&history);
+    // Fresh session (no campaign uuid) + no autosave in the harness's
+    // scratch persistent dir.
+    try testing.expectEqual(@as(usize, 0), history.current_state.player_data.current_campaign_uuid.len);
+    try testing.expect(!history.file_source.fileExists(writers.autosave_path));
+
+    event_push.pushEvents(
+        &history.current_state,
+        &.{.{ .editor_event = .editor_import_player }},
+        history.current_arena.allocator(),
+    );
+    // Drain manually, stopping on load_error (runToIdle would panic - it
+    // asserts no load_error for valid test content; the autosave tests'
+    // pattern).
+    while (history.current_state.event_stack.len > 0) {
+        event_handlers.processEvent(&history);
+        if (history.load_error) break;
+    }
+    try testing.expect(history.load_error);
+    try testing.expect(history.session.pending_error != null);
+    // The failure aborted before the copy - the loadout is untouched.
+    const template = history.current_state.editor.?.player_def.template;
+    try testing.expectEqualStrings("", template.name);
+    try testing.expect(template.main_hand_weapon == null);
+}
+
+test "player_import_editor_new_player: imports the shipped new-game default save" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+
+    const levels = [_]types.EditorLevel{.{}};
+    var history = harness.newHistory(editorStartingState(&levels));
+    runToIdle(&history);
+
+    event_push.pushEvents(
+        &history.current_state,
+        &.{.{ .editor_event = .editor_import_new_player }},
         history.current_arena.allocator(),
     );
     runToIdle(&history);

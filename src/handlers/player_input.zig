@@ -796,6 +796,11 @@ pub fn handlePlayerInputEvent(
         .player_import_editor_player => {
             pushEvents(current, &.{.{ .editor_event = .editor_import_player }}, allocator);
         },
+        // The New player Import (the shipped data/new_player.txt default
+        // save): thin forward, the EditorEvent owns the mutation.
+        .player_import_editor_new_player => {
+            pushEvents(current, &.{.{ .editor_event = .editor_import_new_player }}, allocator);
+        },
         // The Max player Import (the shipped data/max_player.txt loadout -
         // the author-times tool for official missions): thin forward, the
         // EditorEvent owns the mutation.

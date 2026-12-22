@@ -104,10 +104,13 @@ pub fn processEvent(
                     }
                 },
                 // The imports need the reconstruction cache (the
-                // default-save / max-loadout reads) - handled inline here,
-                // not in editor_handlers.handleEditorEvent.
+                // autosave / default-save / max-loadout reads) - handled
+                // inline here, not in editor_handlers.handleEditorEvent.
                 .editor_import_player => {
                     if (current.editor != null) editor_handlers.importEditorPlayer(history, current, allocator, .session);
+                },
+                .editor_import_new_player => {
+                    if (current.editor != null) editor_handlers.importEditorPlayer(history, current, allocator, .new_player);
                 },
                 .editor_import_max_player => {
                     if (current.editor != null) editor_handlers.importEditorPlayer(history, current, allocator, .max_player);

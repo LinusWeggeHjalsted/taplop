@@ -14,6 +14,7 @@ const events = @import("../events.zig");
 const state = @import("../state.zig");
 const parser = @import("../parser.zig");
 const loaders = @import("../loaders.zig");
+const writers = @import("../writers.zig");
 const functions = @import("../functions.zig");
 const utility_skills = @import("../utility_skills.zig");
 const deep_copy = @import("../deep_copy.zig");
@@ -78,20 +79,20 @@ pub fn restorePrePlaytestPlayerData(current: *GameState) void {
     }
 }
 
-/// The player inspector's Import: copy the session's player data - or,
-/// when the session has none (no `current_campaign_uuid` - a fresh editor
-/// launch from the main menu), the new-game default save - into the
-/// editor player loadout. The copied field set mirrors
-/// `build_player_from_data`'s (gear, inventory, utility skills;
-/// PlayerData carries no base stats, so the template keeps its own). The
-/// copy is a DEEP one: the source's name slices stay owned by their own
-/// graph. The default-save read goes through the reconstruction cache -
-/// the import event is recorded, so replay re-reads the same bytes.
+/// The player inspector's Import: copy a loadout into the editor player
+/// (the copied field set mirrors `build_player_from_data`'s: gear,
+/// inventory, utility skills; PlayerData carries no base stats, so the
+/// template keeps its own). The copy is a DEEP one: the source's name
+/// slices stay owned by their own graph. Every read goes through the
+/// reconstruction cache - the import events are recorded, so replay
+/// re-reads the same bytes.
 /// Which loadout source an import pulls from: the session's player data
-/// (falling back to data/new_player.txt with none - the Player data
-/// button) or the shipped max loadout (data/max_player.txt - the Max
-/// player button, the author-times tool for official missions).
-const EditorPlayerImportSource = enum { session, max_player };
+/// (falling back to the persistent autosave with no session - the Player
+/// data button), the shipped new-game default save (data/new_player.txt -
+/// the New player button), or the shipped max loadout
+/// (data/max_player.txt - the Max player button, the author-times tool
+/// for official missions).
+const EditorPlayerImportSource = enum { session, new_player, max_player };
 
 pub fn importEditorPlayer(
     history: *GameStateHistory,
@@ -100,23 +101,54 @@ pub fn importEditorPlayer(
     source: EditorPlayerImportSource,
 ) void {
     const loadout: types.Entity = switch (source) {
+        // The session's live data when a campaign is loaded; a fresh
+        // editor launch (no campaign uuid) reads the persistent autosave
+        // instead - the bytes Continue would load. The autosave is a
+        // READ source, not a session load: `current.player_data` stays
+        // untouched. No autosave at all is a recoverable error (the
+        // New player button is the explicit default-loadout path).
         .session => blk: {
             var source_data: types.PlayerData = current.player_data;
             if (source_data.current_campaign_uuid.len == 0) {
-                const bytes = history.readReconstructionFile("data/new_player.txt") catch {
-                    failReconstructionRead(history, "failed to read new_player.txt");
+                const autosave_bytes = history.readReconstructionFileOptional(writers.autosave_path) catch {
+                    failReconstructionRead(history, "failed to read the autosave");
+                    return;
+                } orelse {
+                    failReconstructionRead(history, "no player data to import - no session is loaded and no autosave exists (New player loads the default loadout)");
                     return;
                 };
-                const sections = parser.parseConfigFile(bytes, allocator, &parser.player_save_sections) catch {
-                    failReconstructionRead(history, "failed to parse new_player.txt");
+                const sections = parser.parseConfigFile(autosave_bytes, allocator, &parser.player_save_sections) catch {
+                    failReconstructionRead(history, "failed to parse the autosave");
                     return;
                 };
-                validateConfigKeys(history, sections, parser.player_save_key_map, "data/new_player.txt", allocator);
-                source_data = loaders.loadPlayerSave(sections, allocator, "data/new_player.txt", null) catch {
-                    failReconstructionRead(history, "failed to parse new_player.txt");
+                validateConfigKeys(history, sections, parser.player_save_key_map, writers.autosave_path, allocator);
+                var balance_warnings: std.ArrayList([]const u8) = .empty;
+                source_data = loaders.loadPlayerSave(sections, allocator, writers.autosave_path, &balance_warnings) catch {
+                    failReconstructionRead(history, "failed to parse the autosave");
                     return;
                 };
+                surfaceWarnings(history, &balance_warnings, allocator);
             }
+            break :blk loaders.playerLoadoutEntity(source_data);
+        },
+        // The shipped new-game default save - the explicit New player
+        // button (the old no-session fallback, promoted to its own
+        // action so the Player data button can surface a missing
+        // autosave instead of silently substituting).
+        .new_player => blk: {
+            const bytes = history.readReconstructionFile("data/new_player.txt") catch {
+                failReconstructionRead(history, "failed to read new_player.txt");
+                return;
+            };
+            const sections = parser.parseConfigFile(bytes, allocator, &parser.player_save_sections) catch {
+                failReconstructionRead(history, "failed to parse new_player.txt");
+                return;
+            };
+            validateConfigKeys(history, sections, parser.player_save_key_map, "data/new_player.txt", allocator);
+            const source_data = loaders.loadPlayerSave(sections, allocator, "data/new_player.txt", null) catch {
+                failReconstructionRead(history, "failed to parse new_player.txt");
+                return;
+            };
             break :blk loaders.playerLoadoutEntity(source_data);
         },
         .max_player => blk: {

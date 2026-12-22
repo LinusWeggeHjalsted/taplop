@@ -3429,12 +3429,18 @@ pub fn handleAnytimeInput(
                     .mission_path = saved_dir,
                 } });
             },
-            // Player inspector Import button: copy the session's player
-            // data (or the new-game default, with none) into the editor
-            // player loadout.
+            // Player inspector Player-data Import button: copy the
+            // session's player data (or, with no session, the persistent
+            // autosave) into the editor player loadout.
             .import_editor_player => {
                 if (current.editor == null) return;
                 pushPlayerActionAndDrain(history, .player_import_editor_player);
+            },
+            // Player inspector New-player Import button: the shipped
+            // data/new_player.txt default save.
+            .import_editor_new_player => {
+                if (current.editor == null) return;
+                pushPlayerActionAndDrain(history, .player_import_editor_new_player);
             },
             // Player inspector Max player Import button: the shipped
             // data/max_player.txt loadout (the author-times tool for

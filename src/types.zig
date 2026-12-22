@@ -606,10 +606,15 @@ pub const Action = enum {
     // tab. The tab rode the click payload (the `editor_sprite_tab` variant) - a
     // direct UiState write (view affordance).
     select_editor_sprite_tab,
-    // The player inspector's Import button: copy the session's player
-    // data (or, with none, the new-game default save) into the editor
-    // player loadout. No payload - the handler reads live state.
+    // The player inspector's Player-data Import button: copy the
+    // session's player data (or, with no session, the persistent
+    // autosave) into the editor player loadout. No payload - the
+    // handler reads live state.
     import_editor_player,
+    // The player inspector's New-player Import button: load the shipped
+    // data/new_player.txt default save into the editor player loadout.
+    // No payload.
+    import_editor_new_player,
     // The player inspector's Max player Import button: load the shipped
     // data/max_player.txt into the editor player loadout (the author-times
     // tool for official missions). No payload.
@@ -1319,6 +1324,7 @@ fn actionBindingContextsSwitch(action: Action) BindingContextSet {
         .select_editor_decoration_sprite,
         .select_editor_sprite_tab,
         .import_editor_player,
+        .import_editor_new_player,
         .import_editor_max_player,
         .select_editor_entity_color,
         .select_editor_decoration_color,
@@ -1852,6 +1858,7 @@ pub fn actionButtonPayload(action: Action) ?ButtonPayloadTag {
         .revalidate_editor_mission,
         .open_editor_sprite_picker,
         .import_editor_player,
+        .import_editor_new_player,
         .import_editor_max_player,
         .open_editor_footprint_picker,
         .confirm_editor_footprint,

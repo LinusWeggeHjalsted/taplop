@@ -800,6 +800,18 @@ fn inspectorLabelY(cell: Rectangle) i32 {
     return cell.y + editor_inspector_row_height - editor_group_header_font_size;
 }
 
+/// One of the player inspector's stacked Import button rows: the entry's
+/// (row + 1)-th unit (unit 0 is the label line), inset like every control
+/// line - `inspectorControlRect`'s shape at a row offset.
+fn inspectorImportButtonRect(cell: Rectangle, row: i32) Rectangle {
+    return .{
+        .x = cell.x,
+        .y = cell.y + (row + 1) * editor_inspector_row_height + editor_inspector_control_gap,
+        .width = cell.width,
+        .height = editor_inspector_row_height - 2 * editor_inspector_control_gap,
+    };
+}
+
 /// What the editor inspector is currently showing. The player is the
 /// FALLBACK: any state that doesn't resolve to exactly one enemy,
 /// decoration, or item type shows the player (the '!' spawn's loadout).
@@ -993,8 +1005,10 @@ pub const EditorInspectorEntry = union(enum) {
     /// The player loadout's name - a READ-ONLY value line (the name comes
     /// with the imported player data, it isn't hand-edited).
     player_name_line: void,
-    /// The player inspector's Import button: copy the session's player
-    /// data (or the new-game default, with none) into the loadout.
+    /// The player inspector's Import rows: three stacked buttons - Player
+    /// data (the session's data, or the persistent autosave with no
+    /// session), New player (the shipped default save), and Max player
+    /// (the shipped max loadout).
     import_player: void,
     /// One ROW of the player loadout's inventory slot grid (six cells;
     /// `editor_inventory_slots_per_row`). While the section's selected
@@ -1064,7 +1078,6 @@ fn editorInspectorEntryUnits(entry: EditorInspectorEntry) i32 {
         .gear_slot,
         .utility_skill_row,
         .player_name_line,
-        .import_player,
         .inventory_item_button,
         .entity_layer,
         .entity_layer_color,
@@ -1073,6 +1086,8 @@ fn editorInspectorEntryUnits(entry: EditorInspectorEntry) i32 {
         .decoration_layer_color,
         .add_decoration_layer,
         => 2,
+        // The Import rows: label line + THREE stacked button rows.
+        .import_player => 4,
         // The type-pick rows: label line + TWO control rows.
         .item_type_rows => 3,
         // The type-pick rows' inventory mirror.
@@ -1897,24 +1912,21 @@ pub fn renderInspectorEntries(
                     .blocks_input = false,
                 } });
             },
-            // The Import button: copy the session's player data (or the
-            // new-game default, with none) into the loadout.
-            // The Import row: TWO half-width buttons - Player data (the
-            // session's data, or the new-game default with none) and Max
-            // player (the shipped data/max_player.txt loadout - the
-            // author-times tool for official missions).
+            // The Import rows: THREE stacked full-width buttons - Player
+            // data (the session's data, or the persistent autosave with no
+            // session), New player (the shipped data/new_player.txt default
+            // save), and Max player (the shipped data/max_player.txt
+            // loadout - the author-times tool for official missions).
             .import_player => {
                 try emitInspectorSlotLabel(elements, allocator, cell, "Import", active_theme);
-                const control_rect = inspectorControlRect(cell);
                 const import_button_color = entity_context.?.gradient_colors[
                     @min(@as(u32, 5), types.gradient_color_count - 1)
                 ];
-                const button_width = @divFloor(control_rect.width - ui_gap, 2);
                 try emitInspectorImportButton(
                     elements,
                     allocator,
                     font_metrics,
-                    .{ .x = control_rect.x, .y = control_rect.y, .width = button_width, .height = control_rect.height },
+                    inspectorImportButtonRect(cell, 0),
                     "Player data",
                     .import_editor_player,
                     import_button_color,
@@ -1924,12 +1936,17 @@ pub fn renderInspectorEntries(
                     elements,
                     allocator,
                     font_metrics,
-                    .{
-                        .x = control_rect.x + button_width + ui_gap,
-                        .y = control_rect.y,
-                        .width = button_width,
-                        .height = control_rect.height,
-                    },
+                    inspectorImportButtonRect(cell, 1),
+                    "New player",
+                    .import_editor_new_player,
+                    import_button_color,
+                    active_theme.lightest,
+                );
+                try emitInspectorImportButton(
+                    elements,
+                    allocator,
+                    font_metrics,
+                    inspectorImportButtonRect(cell, 2),
                     "Max player",
                     .import_editor_max_player,
                     import_button_color,
@@ -4852,8 +4869,9 @@ test "inspector player content: gear + skills + inventory over player_def, commi
 
     // The equipped main hand's fields carry `.player_def` - the player
     // content's commits route there - and the equipped hand shows its
-    // Delete (not Add). The Import row renders BOTH buttons - Player
-    // data (the session import) and Max player (the shipped max
+    // Delete (not Add). The Import rows render ALL THREE stacked buttons -
+    // Player data (the session/autosave import), New player (the shipped
+    // default save), and Max player (the shipped max
     // loadout). The skill row: blink occupied in slot 0, the rest
     // diamonds. The inventory grid's first row: the two equipped items
     // (slots 3 + 4) render their icon overlays. Each fact asserted
@@ -4880,6 +4898,7 @@ test "inspector player content: gear + skills + inventory over player_def, commi
         }
 
         var player_data_button = false;
+        var new_player_button = false;
         var max_player_button = false;
         var main_hand_delete = false;
         var picker_buttons: usize = 0;
@@ -4889,6 +4908,7 @@ test "inspector player content: gear + skills + inventory over player_def, commi
         for (elements.items) |element| switch (element) {
             .button => |button| {
                 if (button.action == .import_editor_player) player_data_button = true;
+                if (button.action == .import_editor_new_player) new_player_button = true;
                 if (button.action == .import_editor_max_player) max_player_button = true;
                 if (button.action == .delete_editor_item and
                     button.payload.?.editor_gear_slot == .main_hand)
@@ -4915,7 +4935,7 @@ test "inspector player content: gear + skills + inventory over player_def, commi
             },
             else => {},
         };
-        if (player_data_button and max_player_button) import_buttons_seen = true;
+        if (player_data_button and new_player_button and max_player_button) import_buttons_seen = true;
         if (main_hand_delete) main_hand_delete_seen = true;
         if (picker_buttons == types.utility_skill_count) {
             try std.testing.expect(blink_occupied);
