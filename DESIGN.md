@@ -5723,12 +5723,18 @@ the game cheating):
   unified "no session data" with "wants the default loadout" (two
   distinct user situations merged - the honest shape is an explicit
   action per situation + the condition surfaced, never silently
-  substituted); and the boundary that keeps this from being a blunt
-  never-group rule: the validator's wide arms ("inspector scalar
-  commit") cover dozens of variants where per-case naming is
-  infeasible, and the family name still does the message's job (point
-  the debug at the arm), just less precisely - a family name is a last
-  resort forced by width, not an idiom to inherit at count three.
+  substituted); and the initially-drawn boundary: the validator's wide
+  arms ("inspector scalar commit") keeping family names "forced by
+  width". That boundary DISSOLVED on application: width forces family
+  names only when per-case identity means HAND-WRITTEN literals at
+  every call site, and `@tagName` at the dispatch arm is feasible at
+  ANY width and cannot drift - so the shared legality validators
+  (state.zig, the `rejectReplayAction` convention) now take the acting
+  event's tag and name it in every rejection, wide arms included. The
+  boundary that keeps this from a blunt never-group rule is sharper
+  now: a family name is legitimate ONLY when the body genuinely cannot
+  know who it is - which, with the tag in scope at the dispatch, is
+  nowhere. Grouping is still fine; it just never costs identity.
   Refinement: the bug is not the grouping itself - a shared body can
   keep identity by asking who it is (`@tagName`, a passed name). The
   bug is the group silently forfeiting cheaply-knowable identity. The

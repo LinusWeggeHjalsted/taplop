@@ -2007,6 +2007,26 @@ pub const GameStateHistory = struct {
         }
     }
 
+    /// A replay-validation rejection that names the action it rejected.
+    /// Every SHARED validator takes the acting event's tag (`@tagName(pi)`
+    /// at the dispatch arm) so a grouped body keeps its per-event
+    /// identity - the failure question's identity half; a family name is
+    /// the fallback only when the body genuinely cannot know who it is.
+    /// See DESIGN → Architecture, "Grouping is an equivalence claim".
+    fn rejectReplayAction(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        context: []const u8,
+    ) void {
+        var buffer: [160]u8 = undefined;
+        const message = std.fmt.bufPrint(
+            &buffer,
+            "replay validation: {s} {s}",
+            .{ action_name, context },
+        ) catch "replay validation: unnamed action (message formatting overflowed)";
+        self.rejectReplay(message);
+    }
+
     /// Verify that the event about to be dispatched (the stack top) matches
     /// the recorded event at `recorded_index`. Called before each
     /// `apply_event` during the natural-stack replay loops (`replayTo` /
@@ -2107,97 +2127,107 @@ pub const GameStateHistory = struct {
     /// mission handle that resolves.
     fn validateCampaignMissionAction(
         self: *GameStateHistory,
+        action_name: []const u8,
         mission_handle: u32,
     ) void {
         if (self.current_state.screen != .campaign_editor) {
-            self.rejectReplay("replay validation: campaign-editor action outside campaign editor screen");
+            self.rejectReplayAction(action_name, "outside campaign editor screen");
             return;
         }
         const campaign_editor = self.current_state.campaign_editor orelse {
-            self.rejectReplay("replay validation: campaign-editor action with no campaign editor");
+            self.rejectReplayAction(action_name, "with no campaign editor");
             return;
         };
         for (campaign_editor.missions) |mission| {
             if (mission.handle == mission_handle) return;
         }
-        self.rejectReplay("replay validation: campaign-editor action mission handle does not resolve");
+        self.rejectReplayAction(action_name, "mission handle does not resolve");
     }
 
     /// Structural legality for the hub-name commit: legal on EITHER
     /// campaign screen (the campaign map's hub inspector + the hub
     /// editor drill-in's metadata sidebar edit the same field through the
     /// same event) - the campaign editor present + the handle resolving.
-    fn validateCampaignHubNameAction(self: *GameStateHistory, hub_handle: u32) void {
+    fn validateCampaignHubNameAction(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        hub_handle: u32,
+    ) void {
         if (self.current_state.screen != .campaign_editor and self.current_state.screen != .hub_editor) {
-            self.rejectReplay("replay validation: hub-name commit outside a campaign screen");
+            self.rejectReplayAction(action_name, "outside a campaign screen");
             return;
         }
         const campaign_editor = self.current_state.campaign_editor orelse {
-            self.rejectReplay("replay validation: hub-name commit with no campaign editor");
+            self.rejectReplayAction(action_name, "with no campaign editor");
             return;
         };
         for (campaign_editor.hubs) |hub| {
             if (hub.handle == hub_handle) return;
         }
-        self.rejectReplay("replay validation: hub-name commit target handle does not resolve");
+        self.rejectReplayAction(action_name, "target handle does not resolve");
     }
 
     fn validateCampaignEditorAction(
         self: *GameStateHistory,
+        action_name: []const u8,
         hub_handle: ?u32,
     ) void {
         if (self.current_state.screen != .campaign_editor) {
-            self.rejectReplay("replay validation: campaign-editor action outside campaign editor screen");
+            self.rejectReplayAction(action_name, "outside campaign editor screen");
             return;
         }
         const campaign_editor = self.current_state.campaign_editor orelse {
-            self.rejectReplay("replay validation: campaign-editor action with no campaign editor");
+            self.rejectReplayAction(action_name, "with no campaign editor");
             return;
         };
         const handle = hub_handle orelse return;
         for (campaign_editor.hubs) |hub| {
             if (hub.handle == handle) return;
         }
-        self.rejectReplay("replay validation: campaign-editor action hub handle does not resolve");
+        self.rejectReplayAction(action_name, "hub handle does not resolve");
     }
 
     /// Structural legality for the hub editor drill-in's orchestrators:
     /// the hub_editor screen + the drill-in state + its target handle
     /// resolving in the live authored graph (the validateCampaignEditorAction
     /// mirror).
-    fn validateHubEditorAction(self: *GameStateHistory) void {
+    fn validateHubEditorAction(
+        self: *GameStateHistory,
+        action_name: []const u8,
+    ) void {
         if (self.current_state.screen != .hub_editor) {
-            self.rejectReplay("replay validation: hub-editor action outside hub editor screen");
+            self.rejectReplayAction(action_name, "outside hub editor screen");
             return;
         }
         const hub_editor = self.current_state.hub_editor orelse {
-            self.rejectReplay("replay validation: hub-editor action with no drill-in state");
+            self.rejectReplayAction(action_name, "with no drill-in state");
             return;
         };
         const campaign_editor = self.current_state.campaign_editor orelse {
-            self.rejectReplay("replay validation: hub-editor action with no campaign editor");
+            self.rejectReplayAction(action_name, "with no campaign editor");
             return;
         };
         for (campaign_editor.hubs) |hub| {
             if (hub.handle == hub_editor.hub) return;
         }
-        self.rejectReplay("replay validation: hub-editor action target hub handle does not resolve");
+        self.rejectReplayAction(action_name, "target hub handle does not resolve");
     }
 
     fn validateEditorLevelMetadataCommit(
         self: *GameStateHistory,
+        action_name: []const u8,
         level_index: u32,
     ) void {
         if (self.current_state.screen != .editor) {
-            self.rejectReplay("replay validation: editor level-metadata commit outside editor screen");
+            self.rejectReplayAction(action_name, "outside editor screen");
             return;
         }
         const editor = self.current_state.editor orelse {
-            self.rejectReplay("replay validation: editor level-metadata commit with no editor");
+            self.rejectReplayAction(action_name, "with no editor");
             return;
         };
         if (level_index >= editor.levels.len) {
-            self.rejectReplay("replay validation: editor level-metadata commit index out of range");
+            self.rejectReplayAction(action_name, "level index out of range");
             return;
         }
     }
@@ -2209,19 +2239,23 @@ pub const GameStateHistory = struct {
     /// would-change gate). Item VALUES are unrestricted (stats are clamped
     /// at the UI; a crafted out-of-range value is a harmless gameplay
     /// number, same class as an unbalanced base stat).
-    fn validateInspectorEntityEdit(self: *GameStateHistory, target: types.EntityEditTarget) void {
+    fn validateInspectorEntityEdit(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        target: types.EntityEditTarget,
+    ) void {
         if (self.current_state.screen != .editor) {
-            self.rejectReplay("replay validation: inspector scalar commit outside editor screen");
+            self.rejectReplayAction(action_name, "outside editor screen");
             return;
         }
         const editor = self.current_state.editor orelse {
-            self.rejectReplay("replay validation: inspector scalar commit with no editor");
+            self.rejectReplayAction(action_name, "with no editor");
             return;
         };
         switch (target) {
             .entity_type => |type_id| {
                 if (type_id >= editor.entity_types.len) {
-                    self.rejectReplay("replay validation: inspector scalar commit type id out of range");
+                    self.rejectReplayAction(action_name, "type id out of range");
                     return;
                 }
             },
@@ -2234,17 +2268,21 @@ pub const GameStateHistory = struct {
     /// def commit's payload values are unrestricted at this seam (an empty
     /// footprint is defensively ignored by the handler, the
     /// editor_set_tool posture - the live path can't produce one).
-    fn validateInspectorDecorationEdit(self: *GameStateHistory, type_id: u32) void {
+    fn validateInspectorDecorationEdit(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        type_id: u32,
+    ) void {
         if (self.current_state.screen != .editor) {
-            self.rejectReplay("replay validation: decoration inspector commit outside editor screen");
+            self.rejectReplayAction(action_name, "outside editor screen");
             return;
         }
         const editor = self.current_state.editor orelse {
-            self.rejectReplay("replay validation: decoration inspector commit with no editor");
+            self.rejectReplayAction(action_name, "with no editor");
             return;
         };
         if (type_id >= editor.decoration_types.len) {
-            self.rejectReplay("replay validation: decoration inspector commit type id out of range");
+            self.rejectReplayAction(action_name, "type id out of range");
             return;
         }
     }
@@ -2256,32 +2294,40 @@ pub const GameStateHistory = struct {
     /// decoration-type bound). Used only by the two surface-polymorphic
     /// commits; the mission-only decoration events (def / footprint /
     /// layers) keep validateInspectorDecorationEdit.
-    fn validateDecorationTypeCommit(self: *GameStateHistory, type_id: u32) void {
+    fn validateDecorationTypeCommit(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        type_id: u32,
+    ) void {
         if (self.current_state.screen != .hub_editor) {
-            self.validateInspectorDecorationEdit(type_id);
+            self.validateInspectorDecorationEdit(action_name, type_id);
             return;
         }
-        self.validateHubEditorAction();
+        self.validateHubEditorAction(action_name);
         // A reject inside validateHubEditorAction already invalidated the
         // replay; the bound below still guards the unwrap.
         const campaign_editor = self.current_state.campaign_editor orelse return;
         if (type_id >= campaign_editor.decoration_types.len) {
-            self.rejectReplay("replay validation: hub decoration commit type id out of range");
+            self.rejectReplayAction(action_name, "type id out of range");
             return;
         }
     }
 
-    fn validateInspectorItemEdit(self: *GameStateHistory, type_id: u32) void {
+    fn validateInspectorItemEdit(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        type_id: u32,
+    ) void {
         if (self.current_state.screen != .editor) {
-            self.rejectReplay("replay validation: item inspector commit outside editor screen");
+            self.rejectReplayAction(action_name, "outside editor screen");
             return;
         }
         const editor = self.current_state.editor orelse {
-            self.rejectReplay("replay validation: item inspector commit with no editor");
+            self.rejectReplayAction(action_name, "with no editor");
             return;
         };
         if (type_id >= editor.item_types.len) {
-            self.rejectReplay("replay validation: item inspector commit type id out of range");
+            self.rejectReplayAction(action_name, "type id out of range");
             return;
         }
     }
@@ -2289,17 +2335,21 @@ pub const GameStateHistory = struct {
     /// Structural legality shared by the inventory-slot commits: the
     /// editor screen with an editor present + the slot index inside
     /// `inventory_slot_count`.
-    fn validateInspectorInventoryEdit(self: *GameStateHistory, index: u32) void {
+    fn validateInspectorInventoryEdit(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        index: u32,
+    ) void {
         if (self.current_state.screen != .editor) {
-            self.rejectReplay("replay validation: inventory inspector commit outside editor screen");
+            self.rejectReplayAction(action_name, "outside editor screen");
             return;
         }
         if (self.current_state.editor == null) {
-            self.rejectReplay("replay validation: inventory inspector commit with no editor");
+            self.rejectReplayAction(action_name, "with no editor");
             return;
         }
         if (index >= types.inventory_slot_count) {
-            self.rejectReplay("replay validation: inventory inspector commit slot index out of range");
+            self.rejectReplayAction(action_name, "slot index out of range");
             return;
         }
     }
@@ -2309,17 +2359,18 @@ pub const GameStateHistory = struct {
     /// no layers) + the layer index in range for remove/set (null = add).
     fn validateInspectorEntityLayerEdit(
         self: *GameStateHistory,
+        action_name: []const u8,
         target: types.EntityEditTarget,
         layer_index: ?u32,
     ) void {
-        self.validateInspectorEntityEdit(target);
+        self.validateInspectorEntityEdit(action_name, target);
         const editor = self.current_state.editor.?;
         switch (target) {
             .entity_type => |type_id| {
                 const template = editor.entity_types[type_id].template;
                 if (layer_index) |index| {
                     if (index >= template.layers.len) {
-                        self.rejectReplay("replay validation: entity layer commit layer index out of range");
+                        self.rejectReplayAction(action_name, "layer index out of range");
                         return;
                     }
                 }
@@ -2327,7 +2378,7 @@ pub const GameStateHistory = struct {
             // The player loadout has no layers - the live path never
             // targets it (the Layers section is enemy content only).
             .player_def => {
-                self.rejectReplay("replay validation: entity layer commit on the player loadout");
+                self.rejectReplayAction(action_name, "on the player loadout");
                 return;
             },
         }
@@ -2339,24 +2390,25 @@ pub const GameStateHistory = struct {
     /// + the layer index in range for remove/set (null = add).
     fn validateInspectorDecorationLayerEdit(
         self: *GameStateHistory,
+        action_name: []const u8,
         type_id: u32,
         pixel_dims: ?types.Vector2,
         layer_index: ?u32,
     ) void {
-        self.validateInspectorDecorationEdit(type_id);
+        self.validateInspectorDecorationEdit(action_name, type_id);
         const editor = self.current_state.editor.?;
         const definition = editor.decoration_types[type_id];
         if (pixel_dims) |dims| {
             if (dims.x != definition.pixel_dims.x or
                 dims.y != definition.pixel_dims.y)
             {
-                self.rejectReplay("replay validation: decoration layer commit dims differ from the base");
+                self.rejectReplayAction(action_name, "dims differ from the base");
                 return;
             }
         }
         if (layer_index) |index| {
             if (index >= definition.layers.len) {
-                self.rejectReplay("replay validation: decoration layer commit layer index out of range");
+                self.rejectReplayAction(action_name, "layer index out of range");
                 return;
             }
         }
@@ -2394,7 +2446,7 @@ pub const GameStateHistory = struct {
                 // core, tested directly - the no-expectPanics convention).
                 // See DESIGN → Determinism → Replay PLAYER-ACTION LEGALITY.
                 if (!actionTriggerSurfaceOpen(&self.current_state, pi)) {
-                    self.rejectReplay("replay validation: click/drag action without its trigger panel open");
+                    self.rejectReplayAction(@tagName(pi), "without its trigger panel open");
                     return;
                 }
                 switch (pi) {
@@ -2403,7 +2455,7 @@ pub const GameStateHistory = struct {
                     .player_exit_mission,
                     => {
                         if (self.current_state.screen != .level) {
-                            self.rejectReplay("replay validation: player exit/skip action outside level screen");
+                            self.rejectReplayAction(@tagName(pi), "outside level screen");
                             return;
                         }
                     },
@@ -2597,11 +2649,11 @@ pub const GameStateHistory = struct {
                     .player_add_editor_item_type,
                     => {
                         if (self.current_state.screen != .editor) {
-                            self.rejectReplay("replay validation: player_add_editor_type outside editor screen");
+                            self.rejectReplayAction(@tagName(pi), "outside editor screen");
                             return;
                         }
                         if (self.current_state.editor == null) {
-                            self.rejectReplay("replay validation: player_add_editor_type with no editor");
+                            self.rejectReplayAction(@tagName(pi), "with no editor");
                             return;
                         }
                     },
@@ -2751,15 +2803,14 @@ pub const GameStateHistory = struct {
                     },
                     // Structural legality: same shape as the inspector toggle -
                     // the live path is the player inspector's Import buttons
-                    // (the session data / autosave, the default save, and
-                    // the max-player loadout). One prong per variant so the
-                    // rejection names the ACTUAL event: a grouped body
-                    // shares the gates but cannot know which variant
-                    // matched, and a representative name would point a
-                    // crafted-log debug at the neighboring event. (The wide
-                    // arms above keep family names - "inspector scalar
-                    // commit" - where per-variant naming is infeasible;
-                    // naming is per-variant whenever the count is small.)
+                    // (the session data / autosave, the default save, and the
+                    // max-player loadout). One prong per variant with exact
+                    // literals (the landed shape); the shared-body arms
+                    // elsewhere keep their identity by passing @tagName(pi)
+                    // into the validator - both name the ACTUAL event, so a
+                    // crafted-log debug is never pointed at a neighboring
+                    // event (see DESIGN → Architecture, "Grouping is an
+                    // equivalence claim").
                     .player_import_editor_player => {
                         if (self.current_state.screen != .editor) {
                             self.rejectReplay("replay validation: player_import_editor_player outside editor screen");
@@ -2805,18 +2856,18 @@ pub const GameStateHistory = struct {
                             return;
                         }
                     },
-                    .player_set_editor_level_name => |set| self.validateEditorLevelMetadataCommit(set.level_index),
+                    .player_set_editor_level_name => |set| self.validateEditorLevelMetadataCommit(@tagName(pi), set.level_index),
                     // The campaign editor's name-field commits: the
                     // campaign-editor screen + editor + (hub arm) a hub
                     // handle that resolves. The hub-NAME commit is legal on
                     // both campaign screens (the drill-in's sidebar edits
                     // it too).
                     .player_set_campaign_hub_name => |set| {
-                        self.validateCampaignHubNameAction(set.hub);
+                        self.validateCampaignHubNameAction(@tagName(pi), set.hub);
                     },
                     .player_set_campaign_tool,
                     .player_set_campaign_name,
-                    => self.validateCampaignEditorAction(null),
+                    => self.validateCampaignEditorAction(@tagName(pi), null),
                     // The hub editor drill-in's orchestrators: structural
                     // legality only (the handlers no-op defensively; the
                     // positions/types are unrestricted - occupant no-op
@@ -2842,37 +2893,37 @@ pub const GameStateHistory = struct {
                     .player_clear_hub_selection,
                     .player_move_hub_selection,
                     .player_delete_hub_at,
-                    => self.validateHubEditorAction(),
+                    => self.validateHubEditorAction(@tagName(pi)),
                     .player_select_campaign_hub => |set| {
-                        if (set.hub) |hub| self.validateCampaignEditorAction(hub);
+                        if (set.hub) |hub| self.validateCampaignEditorAction(@tagName(pi), hub);
                     },
-                    .player_place_campaign_hub => self.validateCampaignEditorAction(null),
-                    .player_move_campaign_hub => |set| self.validateCampaignEditorAction(set.hub),
-                    .player_set_campaign_start_hub => |set| self.validateCampaignEditorAction(set.hub),
-                    .player_delete_campaign_hub => |set| self.validateCampaignEditorAction(set.hub),
+                    .player_place_campaign_hub => self.validateCampaignEditorAction(@tagName(pi), null),
+                    .player_move_campaign_hub => |set| self.validateCampaignEditorAction(@tagName(pi), set.hub),
+                    .player_set_campaign_start_hub => |set| self.validateCampaignEditorAction(@tagName(pi), set.hub),
+                    .player_delete_campaign_hub => |set| self.validateCampaignEditorAction(@tagName(pi), set.hub),
                     .player_open_campaign_picker,
                     .player_close_campaign_picker,
                     .player_toggle_campaign_inspector,
                     .player_toggle_campaign_metadata_sidebar,
-                    => self.validateCampaignEditorAction(null),
-                    .player_select_campaign_mission => |set| self.validateCampaignMissionAction(set.mission),
+                    => self.validateCampaignEditorAction(@tagName(pi), null),
+                    .player_select_campaign_mission => |set| self.validateCampaignMissionAction(@tagName(pi), set.mission),
                     // The place gesture's two ends must both resolve as
                     // hubs (the live path resolves them from clicks on hub
                     // buttons; a crafted log could name anything).
                     .player_place_campaign_mission => |set| {
-                        self.validateCampaignEditorAction(set.start);
-                        self.validateCampaignEditorAction(set.destination);
+                        self.validateCampaignEditorAction(@tagName(pi), set.start);
+                        self.validateCampaignEditorAction(@tagName(pi), set.destination);
                     },
-                    .player_set_campaign_mission_name => |set| self.validateCampaignMissionAction(set.mission),
-                    .player_set_campaign_mission_direction => |set| self.validateCampaignMissionAction(set.mission),
+                    .player_set_campaign_mission_name => |set| self.validateCampaignMissionAction(@tagName(pi), set.mission),
+                    .player_set_campaign_mission_direction => |set| self.validateCampaignMissionAction(@tagName(pi), set.mission),
                     .player_reattach_campaign_mission => |set| {
-                        self.validateCampaignMissionAction(set.mission);
-                        self.validateCampaignEditorAction(set.hub);
+                        self.validateCampaignMissionAction(@tagName(pi), set.mission);
+                        self.validateCampaignEditorAction(@tagName(pi), set.hub);
                     },
-                    .player_delete_campaign_mission => |set| self.validateCampaignMissionAction(set.mission),
-                    .player_import_campaign_mission => self.validateCampaignEditorAction(null),
+                    .player_delete_campaign_mission => |set| self.validateCampaignMissionAction(@tagName(pi), set.mission),
+                    .player_import_campaign_mission => self.validateCampaignEditorAction(@tagName(pi), null),
                     .player_set_campaign_background => |set| {
-                        self.validateCampaignEditorAction(null);
+                        self.validateCampaignEditorAction(@tagName(pi), null);
                         // An empty stem (the None pick) is legal - it clears
                         // the background.
                         if (set.stem.len == 0) return;
@@ -2887,9 +2938,9 @@ pub const GameStateHistory = struct {
                         }
                         self.rejectReplay("replay validation: player_set_campaign_background stem not in the campaign's background list");
                     },
-                    .player_set_editor_level_color_wheel => |set| self.validateEditorLevelMetadataCommit(set.level_index),
-                    .player_set_editor_level_enemy_gradient => |set| self.validateEditorLevelMetadataCommit(set.level_index),
-                    .player_set_editor_level_player_gradient => |set| self.validateEditorLevelMetadataCommit(set.level_index),
+                    .player_set_editor_level_color_wheel => |set| self.validateEditorLevelMetadataCommit(@tagName(pi), set.level_index),
+                    .player_set_editor_level_enemy_gradient => |set| self.validateEditorLevelMetadataCommit(@tagName(pi), set.level_index),
+                    .player_set_editor_level_player_gradient => |set| self.validateEditorLevelMetadataCommit(@tagName(pi), set.level_index),
                     // Structural legality: the editor screen + editor + the
                     // target's palette index in range (the live path resolves
                     // the target from the focused field; a stale focus - its
@@ -2941,19 +2992,19 @@ pub const GameStateHistory = struct {
                     // count at the UI, and a crafted out-of-range index is a
                     // harmless render-time clamp). Separate arms (not a
                     // multi-case capture): the payloads are distinct types.
-                    .player_set_editor_entity_color_index => |set| self.validateInspectorEntityEdit(set.target),
-                    .player_set_editor_entity_displays_weapons => |set| self.validateInspectorEntityEdit(set.target),
-                    .player_set_editor_entity_keep_original_colors => |set| self.validateInspectorEntityEdit(set.target),
-                    .player_set_editor_entity_max_health => |set| self.validateInspectorEntityEdit(set.target),
-                    .player_set_editor_entity_defense => |set| self.validateInspectorEntityEdit(set.target),
-                    .player_set_editor_entity_speed => |set| self.validateInspectorEntityEdit(set.target),
-                    .player_set_editor_entity_aggro_range => |set| self.validateInspectorEntityEdit(set.target),
+                    .player_set_editor_entity_color_index => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
+                    .player_set_editor_entity_displays_weapons => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
+                    .player_set_editor_entity_keep_original_colors => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
+                    .player_set_editor_entity_max_health => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
+                    .player_set_editor_entity_defense => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
+                    .player_set_editor_entity_speed => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
+                    .player_set_editor_entity_aggro_range => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
                     // Team: enemy-authorable only - the player_def target is
                     // rejected (the player's team is definitionally 0; a
                     // crafted log setting it would corrupt the win
                     // condition's team comparison).
                     .player_set_editor_entity_team => |set| {
-                        self.validateInspectorEntityEdit(set.target);
+                        self.validateInspectorEntityEdit(@tagName(pi), set.target);
                         if (set.target == .player_def) {
                             self.rejectReplay("replay validation: player_set_editor_entity_team on the player target");
                             return;
@@ -2963,9 +3014,9 @@ pub const GameStateHistory = struct {
                     // same structural legality - target in range. The payload's
                     // kind/slot match + stat bounds are the handler's defensive
                     // posture (a mismatched payload is ignored, not rejected).
-                    .player_set_editor_entity_gear => |set| self.validateInspectorEntityEdit(set.target),
+                    .player_set_editor_entity_gear => |set| self.validateInspectorEntityEdit(@tagName(pi), set.target),
                     .player_set_editor_entity_utility_skill => |set| {
-                        self.validateInspectorEntityEdit(set.target);
+                        self.validateInspectorEntityEdit(@tagName(pi), set.target);
                         if (set.slot_index >= types.utility_skill_count) {
                             self.rejectReplay("replay validation: player_set_editor_entity_utility_skill slot index out of range");
                             return;
@@ -2977,27 +3028,27 @@ pub const GameStateHistory = struct {
                             }
                         }
                     },
-                    .player_set_editor_decoration_def => |set| self.validateInspectorDecorationEdit(set.type_id),
-                    .player_set_editor_decoration_color_index => |set| self.validateDecorationTypeCommit(set.type_id),
-                    .player_set_editor_decoration_keep_original_colors => |set| self.validateDecorationTypeCommit(set.type_id),
-                    .player_set_editor_decoration_footprint => |set| self.validateInspectorDecorationEdit(set.type_id),
-                    .player_set_editor_item_def => |set| self.validateInspectorItemEdit(set.type_id),
-                    .player_set_editor_item_name => |set| self.validateInspectorItemEdit(set.type_id),
+                    .player_set_editor_decoration_def => |set| self.validateInspectorDecorationEdit(@tagName(pi), set.type_id),
+                    .player_set_editor_decoration_color_index => |set| self.validateDecorationTypeCommit(@tagName(pi), set.type_id),
+                    .player_set_editor_decoration_keep_original_colors => |set| self.validateDecorationTypeCommit(@tagName(pi), set.type_id),
+                    .player_set_editor_decoration_footprint => |set| self.validateInspectorDecorationEdit(@tagName(pi), set.type_id),
+                    .player_set_editor_item_def => |set| self.validateInspectorItemEdit(@tagName(pi), set.type_id),
+                    .player_set_editor_item_name => |set| self.validateInspectorItemEdit(@tagName(pi), set.type_id),
                     // Inventory-slot commits (the player loadout's Inventory
                     // section): same structural legality - the editor screen
                     // with an editor present + the slot index in range. The
                     // payload's stat bounds are the handler's clamp (same
                     // posture as the item palette arms above).
-                    .player_add_editor_inventory_item => |set| self.validateInspectorInventoryEdit(set.index),
-                    .player_delete_editor_inventory_item => |set| self.validateInspectorInventoryEdit(set.index),
-                    .player_set_editor_inventory_item_def => |set| self.validateInspectorInventoryEdit(set.index),
-                    .player_set_editor_inventory_item_name => |set| self.validateInspectorInventoryEdit(set.index),
-                    .player_add_editor_entity_layer => |set| self.validateInspectorEntityLayerEdit(set.target, null),
-                    .player_remove_editor_entity_layer => |set| self.validateInspectorEntityLayerEdit(set.target, set.layer_index),
-                    .player_set_editor_entity_layer => |set| self.validateInspectorEntityLayerEdit(set.target, set.layer_index),
-                    .player_add_editor_decoration_layer => |set| self.validateInspectorDecorationLayerEdit(set.type_id, set.pixel_dims, null),
-                    .player_remove_editor_decoration_layer => |set| self.validateInspectorDecorationLayerEdit(set.type_id, null, set.layer_index),
-                    .player_set_editor_decoration_layer => |set| self.validateInspectorDecorationLayerEdit(set.type_id, set.pixel_dims, set.layer_index),
+                    .player_add_editor_inventory_item => |set| self.validateInspectorInventoryEdit(@tagName(pi), set.index),
+                    .player_delete_editor_inventory_item => |set| self.validateInspectorInventoryEdit(@tagName(pi), set.index),
+                    .player_set_editor_inventory_item_def => |set| self.validateInspectorInventoryEdit(@tagName(pi), set.index),
+                    .player_set_editor_inventory_item_name => |set| self.validateInspectorInventoryEdit(@tagName(pi), set.index),
+                    .player_add_editor_entity_layer => |set| self.validateInspectorEntityLayerEdit(@tagName(pi), set.target, null),
+                    .player_remove_editor_entity_layer => |set| self.validateInspectorEntityLayerEdit(@tagName(pi), set.target, set.layer_index),
+                    .player_set_editor_entity_layer => |set| self.validateInspectorEntityLayerEdit(@tagName(pi), set.target, set.layer_index),
+                    .player_add_editor_decoration_layer => |set| self.validateInspectorDecorationLayerEdit(@tagName(pi), set.type_id, set.pixel_dims, null),
+                    .player_remove_editor_decoration_layer => |set| self.validateInspectorDecorationLayerEdit(@tagName(pi), set.type_id, null, set.layer_index),
+                    .player_set_editor_decoration_layer => |set| self.validateInspectorDecorationLayerEdit(@tagName(pi), set.type_id, set.pixel_dims, set.layer_index),
                     // Structural legality: the paint checks + the select tool
                     // active (the live path only toggles from the select tool's
                     // viewport arm; the handler no-ops otherwise as the
@@ -3356,26 +3407,26 @@ pub const GameStateHistory = struct {
                     // in range. The item-type → machinery resolution lives in the
                     // handler (deterministic from state), so no deeper check here.
                     .player_use_inventory_item => |use| {
-                        self.validateInventoryScreenAndSlot(use.inventory_slot_index);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), use.inventory_slot_index);
                     },
                     .player_salvage_inventory_item => |salvage| {
-                        self.validateInventoryScreenAndSlot(salvage.inventory_slot_index);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), salvage.inventory_slot_index);
                     },
                     .player_salvage_inventory_region => |region| {
-                        self.validateInventoryScreenAndSlot(region.start_slot);
-                        self.validateInventoryScreenAndSlot(region.end_slot);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), region.start_slot);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), region.end_slot);
                     },
                     .player_equip_to_gear => |equip| {
-                        self.validateInventoryScreenAndSlot(equip.inventory_slot_index);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), equip.inventory_slot_index);
                     },
                     .player_upgrade_item => |purchase| {
                         self.validateUpgradeLegal(purchase);
                     },
                     .player_unequip_from_gear => |unequip| {
-                        self.validateInventoryScreenAndSlot(unequip.inventory_slot_index);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), unequip.inventory_slot_index);
                     },
                     .player_assign_utility_skill => |assign| {
-                        self.validateUtilitySlot(assign.slot_index);
+                        self.validateUtilitySlot(@tagName(pi), assign.slot_index);
                         // Only UTILITY skills may sit on the bar; the learned
                         // list can contain weapon-skill tomes, so the drag path
                         // is validated here (the handler also no-ops defensively).
@@ -3385,15 +3436,15 @@ pub const GameStateHistory = struct {
                         }
                     },
                     .player_swap_utility_skills => |swap| {
-                        self.validateUtilitySlot(swap.slot_a_index);
-                        self.validateUtilitySlot(swap.slot_b_index);
+                        self.validateUtilitySlot(@tagName(pi), swap.slot_a_index);
+                        self.validateUtilitySlot(@tagName(pi), swap.slot_b_index);
                     },
                     .player_clear_utility_skill => |clear| {
-                        self.validateUtilitySlot(clear.slot_index);
+                        self.validateUtilitySlot(@tagName(pi), clear.slot_index);
                     },
                     .player_swap_inventory_items => |swap| {
-                        self.validateInventoryScreenAndSlot(swap.slot_a_index);
-                        self.validateInventoryScreenAndSlot(swap.slot_b_index);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), swap.slot_a_index);
+                        self.validateInventoryScreenAndSlot(@tagName(pi), swap.slot_b_index);
                     },
                 }
             },
@@ -3497,21 +3548,29 @@ pub const GameStateHistory = struct {
     /// shown nowhere else) and the inventory slot index must be in range.
     /// (The panels-open half of the family's legality is the hoisted
     /// `actionTriggerSurfaceOpen` gate.)
-    fn validateInventoryScreenAndSlot(self: *GameStateHistory, inventory_slot_index: u32) void {
+    fn validateInventoryScreenAndSlot(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        inventory_slot_index: u32,
+    ) void {
         if (self.current_state.screen != .level and self.current_state.screen != .hub) {
-            self.rejectReplay("replay validation: inventory action outside level/hub screen");
+            self.rejectReplayAction(action_name, "outside level/hub screen");
             return;
         }
         if (inventory_slot_index >= types.inventory_slot_count) {
-            self.rejectReplay("replay validation: inventory slot index out of range");
+            self.rejectReplayAction(action_name, "slot index out of range");
             return;
         }
     }
 
     /// Utility-skill orchestrators: the bar slot index must be in range.
-    fn validateUtilitySlot(self: *GameStateHistory, slot_index: u32) void {
+    fn validateUtilitySlot(
+        self: *GameStateHistory,
+        action_name: []const u8,
+        slot_index: u32,
+    ) void {
         if (slot_index >= types.utility_skill_count) {
-            self.rejectReplay("replay validation: utility skill slot index out of range");
+            self.rejectReplayAction(action_name, "slot index out of range");
             return;
         }
     }

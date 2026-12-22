@@ -468,6 +468,7 @@ working rules).
 - [The console channel's semantic click verb - click_action](#the-console-channels-semantic-click-verb---clickaction)
 - [scripts/drive.sh - the one-shot drive wrapper](#scriptsdrivesh---the-one-shot-drive-wrapper)
 - [Revalidate Mission's success is the toast (not an error popup)](#revalidate-missions-success-is-the-toast-not-an-error-popup)
+- [The blur audit, step 1 - the legality validators name their events](#the-blur-audit-step-1---the-legality-validators-name-their-events)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26481,3 +26482,51 @@ revalidation UI, and this site was missed).
   and the view order confirms the toast renders over the still-open
   options menu (emitted after the overlay stack, before the error
   popup + top bar).
+
+## The blur audit, step 1 - the legality validators name their events
+
+Session one of the blur hunt (the general principle landed with the
+player-import reflection - DESIGN → Architecture, "Grouping is an
+equivalence claim"): survey the highest-signal surface for grouped
+identity, report first, then fix. The surface: the replay-legality
+validators (state.zig, the record-time trap's rejection messages - the
+messages a crafted-log or server-side debug actually gets; in normal
+mode `rejectReplay` is a bare `@panic(message)`, so the message is all
+the debug sees).
+
+- **The wholesale settle (the session's design decision).** The
+  boundary drawn with the principle ("family names forced by width;
+  per-case naming infeasible") went stale on examination:
+  infeasibility was true only for HAND-WRITTEN literals at every call
+  site, and `@tagName(pi)` at the dispatch arm is feasible at ANY
+  width and cannot drift (compiler-derived, one expression per arm).
+  Adopted wholesale: every shared validator takes `action_name` and
+  names the acting event in every rejection via `rejectReplayAction`
+  (the one formatting helper, "replay validation: {s} {s}"), wide arms
+  included. The sharpened boundary in DESIGN: a family name is
+  legitimate ONLY when the body genuinely cannot know who it is -
+  which, with the tag in scope at the dispatch, is nowhere. Grouping
+  stays fine; it just never costs identity.
+- **Coverage.** ~60 events that previously surfaced under family
+  names now name themselves: the campaign-editor family (12 arms),
+  the hub-editor drill-in group (23), the mission-targeted arms (5),
+  inventory/utility orchestrators (6+3), the editor
+  metadata/scalar/layer/item/inventory commits (4+10+6+2+4), the
+  decoration commits (4, incl. the surface-polymorphic pair whose
+  rejections used to name the SURFACE), and the two worst hides: the
+  hoisted trigger-panel gate (fired for EVERY panel-gated
+  orchestrator, named no event at all) and the add-editor-type trio
+  (count 3, "player_add_editor_type" - not an actual event id, the
+  exact player-import shape). The exit/skip pair (count 2, compound
+  name) rode along. The per-variant import prongs from the original
+  fix stay as landed; the stale comment claiming "a grouped body
+  cannot know which variant matched" was rewritten (grouped bodies in
+  this file now ask).
+- **No test churn by construction**: no test pinned the old family
+  strings (the legality core is suite-covered; the messages are
+  diagnostics). 1181 pass. No live drive needed - the change is
+  string-constant + signature plumbing; no interactive path moved.
+- **Remaining scope** (tracked in TODO): the other message surfaces -
+  toasts, popups, console errors, config-key warnings, and the
+  situation-merge class (silently-substituted distinct user
+  situations), which needs flow reading rather than grep.

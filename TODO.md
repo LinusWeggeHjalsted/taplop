@@ -16,6 +16,18 @@ Test by running `zig build run` and clicking through.
 
 ## NEXT UP (not ordered - pick what progresses)
 
+- **Blur audit, remaining surfaces (step 2 of the hunt; step 1 DONE -
+      DONE.md, "the blur audit, step 1"; the principle: DESIGN →
+      Architecture, "Grouping is an equivalence claim")** - the
+      legality validators now name their events everywhere; the same
+      failure-question audit wants walking over the OTHER message
+      surfaces: toast texts, error popups, console-command errors,
+      config-key validation warnings (handlers/shared.zig), and
+      `failReconstructionRead` (one message for many read sites).
+      Deeper class, needs flow reading rather than grep: silently
+      unified user situations (a default substituted where an
+      explicit distinction should surface) - the pre-fix
+      no-session-import shape.
 - **No-op clicks still play the action sound (session reflection,
       accepted-for-now)** - the fired-actions sound choke point queues at
       the ACTION layer, but a consumption arm can no-op silently (the
