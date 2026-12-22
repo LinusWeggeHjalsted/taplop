@@ -5704,6 +5704,36 @@ the game cheating):
   callee read its own module's state, so there is nothing at the
   boundary to invert - the "correct-method / wrong-caller" split; see
   DONE → "Material-number anims" for the debugging chain.
+- **Grouping is an equivalence claim (the failure question).** Sharing
+  one arm/branch/entry between N cases is not a line-saving device; it
+  is the claim that the cases are ONE case. Test the claim with the
+  failure question - when this goes wrong, what do I need to know? -
+  and split the answer's axes: the POLICY (gates, math, mutation) is
+  genuinely one fact and shares freely; the IDENTITY (which event, which
+  file, which situation) is per-case, and sharing it blurs distinct
+  facts into a representative. Blur is the mirror image of drift: drift
+  is one fact restated until the copies diverge; blur is many facts
+  compressed until the merge hides one. Both lie - but drift reads as
+  error while blur reads as tidiness, which is why review lets it pass.
+  Three faces from the player-import session: the three
+  `player_import_editor_*` variants shared one rejection message naming
+  only the first (a crafted log replaying the third was rejected under
+  the first's name - one prong per variant with exact literals is the
+  honest cost at count three); the pre-fix no-session import silently
+  unified "no session data" with "wants the default loadout" (two
+  distinct user situations merged - the honest shape is an explicit
+  action per situation + the condition surfaced, never silently
+  substituted); and the boundary that keeps this from being a blunt
+  never-group rule: the validator's wide arms ("inspector scalar
+  commit") cover dozens of variants where per-case naming is
+  infeasible, and the family name still does the message's job (point
+  the debug at the arm), just less precisely - a family name is a last
+  resort forced by width, not an idiom to inherit at count three.
+  Refinement: the bug is not the grouping itself - a shared body can
+  keep identity by asking who it is (`@tagName`, a passed name). The
+  bug is the group silently forfeiting cheaply-knowable identity. The
+  sibling rule for where NEW things live is AGENTS → "Belong, don't
+  fit"; this one governs when EXISTING things may be unified.
 
 ### Modal overlays (pause + shield pattern)
 
