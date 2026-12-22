@@ -5709,37 +5709,44 @@ the game cheating):
   is the claim that the cases are ONE case. Test the claim with the
   failure question - when this goes wrong, what do I need to know? -
   and split the answer's axes: the POLICY (gates, math, mutation) is
-  genuinely one fact and shares freely; the IDENTITY (which event, which
-  file, which situation) is per-case, and sharing it blurs distinct
-  facts into a representative. Blur is the mirror image of drift: drift
-  is one fact restated until the copies diverge; blur is many facts
-  compressed until the merge hides one. Both lie - but drift reads as
-  error while blur reads as tidiness, which is why review lets it pass.
-  Three faces from the player-import session: the three
-  `player_import_editor_*` variants shared one rejection message naming
-  only the first (a crafted log replaying the third was rejected under
-  the first's name - one prong per variant with exact literals is the
-  honest cost at count three); the pre-fix no-session import silently
-  unified "no session data" with "wants the default loadout" (two
-  distinct user situations merged - the honest shape is an explicit
+  genuinely one fact and shares freely; the IDENTITY (which event,
+  which file, which situation) is per-case and must survive the
+  sharing. Blur is the mirror image of drift: drift is one fact
+  restated until the copies diverge; blur is many facts compressed
+  until the merge hides one. Both lie - but drift reads as error
+  while blur reads as tidiness, which is why review lets it pass.
+  The invariant sits at the DIAGNOSTIC SITE, not the merge: whenever
+  code reports a failure, the report carries the per-case identity
+  when that identity is cheaply knowable there - a tag at the
+  dispatch (`@tagName(pi)`), or a parameter already passed. Two
+  mechanisms violate it, and the test failure looks the same either
+  way - a rejection or panic that cannot say which case.
+  COMPRESSION is the merge itself naming a representative or no
+  case at all (the three `player_import_editor_*` variants once
+  rejected under the first's name; the hoisted trigger-panel gate
+  once named no event at all). DISCARDING needs no merge: a shared
+  body receives the per-case identity and drops it in some branches
+  (`failReconstructionRead` recorded "a file is missing" with the
+  caller's which-file message sitting unused in a parameter - the
+  identity was already at the boundary). The merged body may of
+  course keep its identity by asking who it is, and a family name
+  in a shared message is legitimate ONLY when the body genuinely
+  cannot know - a nearly vacuous constraint, since `@tagName` at
+  the dispatch arm is feasible at ANY width and cannot drift: the
+  shared legality validators all take the acting event's tag
+  (`rejectReplayAction`, state.zig), wide arms included. Grouping
+  is fine; it never costs identity. The deepest face is past
+  diagnostic sites entirely: silently unified user situations, a
+  default substituted where an explicit distinction should surface
+  (the pre-fix no-session import unified "no session data" with
+  "wants the default loadout"; the honest shape is an explicit
   action per situation + the condition surfaced, never silently
-  substituted); and the initially-drawn boundary: the validator's wide
-  arms ("inspector scalar commit") keeping family names "forced by
-  width". That boundary DISSOLVED on application: width forces family
-  names only when per-case identity means HAND-WRITTEN literals at
-  every call site, and `@tagName` at the dispatch arm is feasible at
-  ANY width and cannot drift - so the shared legality validators
-  (state.zig, the `rejectReplayAction` convention) now take the acting
-  event's tag and name it in every rejection, wide arms included. The
-  boundary that keeps this from a blunt never-group rule is sharper
-  now: a family name is legitimate ONLY when the body genuinely cannot
-  know who it is - which, with the tag in scope at the dispatch, is
-  nowhere. Grouping is still fine; it just never costs identity.
-  Refinement: the bug is not the grouping itself - a shared body can
-  keep identity by asking who it is (`@tagName`, a passed name). The
-  bug is the group silently forfeiting cheaply-knowable identity. The
-  sibling rule for where NEW things live is AGENTS → "Belong, don't
-  fit"; this one governs when EXISTING things may be unified.
+  substituted). Hunting guidance from the audit: the class
+  concentrates where grouping was used as a line-saver; surfaces
+  that never grouped (per-case popups, token-interpolating command
+  errors) came back honest unprompted. The sibling rule for where
+  NEW things live is AGENTS → "Belong, don't fit"; this one governs
+  when EXISTING things may be unified.
 
 ### Modal overlays (pause + shield pattern)
 
