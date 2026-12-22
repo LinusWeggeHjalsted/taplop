@@ -1,0 +1,112 @@
+Metadata
+file_format_version 2
+color_wheel_index 1
+
+Layout 11
+=
+..
+4.1    2..
+ 1.. .......
+  .....   ..
+5   ..4    .!
+     .....
+       ...
+       ..
+        3 6
+      5
+
+Entities
+character_code 1
+name Mushroom
+sprite mushroom
+color_index 3
+displays_weapons false
+max_health 20
+defense 0
+speed 1
+aggro_range 3
+main_hand_weapon_name Mushroom Dagger
+main_hand_weapon_type dagger
+main_hand_weapon_damage 6
+amulet_name Mushroom Amulet
+amulet_spell_damage 6
+slot_4 that_which_reaches
+
+character_code 2
+name Wolf
+sprite wolf
+color_index 1
+displays_weapons false
+max_health 20
+defense 0
+speed 1
+aggro_range 3
+main_hand_weapon_name Wolf Sword
+main_hand_weapon_type sword
+main_hand_weapon_damage 6
+boots_name Wolf Boots
+boots_speed_bonus 1
+boots_health_bonus 4
+slot_4 blink
+slot_5 howl
+
+character_code 3
+name Bear
+sprite bear
+color_index 5
+displays_weapons false
+max_health 20
+defense 0
+speed 1
+aggro_range 3
+main_hand_weapon_name Bear Shield
+main_hand_weapon_type shield
+main_hand_weapon_damage 6
+coat_name Bear Coat
+coat_defense_bonus 2
+coat_health_bonus 4
+gloves_name New Gloves
+gloves_damage_bonus 2
+gloves_health_bonus 4
+
+Decorations
+character_code 4
+sprite stone_1
+color_index 5
+footprint 0 0
+
+character_code 5
+sprite tree_3
+color_index 4
+footprint 1 2
+layer
+sprite tree_3_canopy
+color_index 2
+layer
+sprite tree_3_moss
+color_index 2
+layer
+sprite tree_3_grass
+color_index 2
+layer
+sprite tree_3_grass_back
+color_index 2
+behind true
+
+character_code 6
+sprite tree_1
+color_index 4
+footprint 1 2
+layer
+sprite tree_1_canopy
+color_index 2
+layer
+sprite tree_1_moss
+color_index 2
+layer
+sprite tree_1_grass
+color_index 2
+layer
+sprite tree_1_grass_back
+color_index 2
+behind true

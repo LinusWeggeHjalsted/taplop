@@ -5,12 +5,12 @@ hub_uuid be9593a2-bb28-4c94-bfd8-5a5c6453f9ea
 color_wheel_index 2
 
 Layout 7
-     .....
-...........
- .B.....CA
- A.......
- ......
-    ..
+0.....
+ .B.......
+ A.........
+ .......CA
+    .....
+     ..
      !
 
 Decorations
@@ -25,3 +25,7 @@ npc_type gear_upgrader
 
 character_code C
 npc_type dream_guide
+
+Exits
+character_code 0
+mission_uuid 436dc89e-a286-4b77-ae9d-674fb0863d6a

@@ -1,0 +1,2692 @@
+Metadata
+file_format_version 3
+game_version 2026.12.32
+created 20261205_174603
+mission_uuid 9a2953d8-c26d-4f5b-9c56-efd9c1e774da
+content_hash 5fb4ffffe001879eae7510041e56d06fbf9ef77d0f0bc0379a4c47da661b0518
+
+EventLog
+
+event_index 0
+event player_input_event player_restart_mission
+mission_path campaigns/617898a6-9560-43f1-8168-e51f4c4cb67b_Polpat/missions/9a2953d8-c26d-4f5b-9c56-efd9c1e774da_Windswept Plains
+
+event_index 1
+event meta_event end_level
+continuation restart_mission
+mission_path campaigns/617898a6-9560-43f1-8168-e51f4c4cb67b_Polpat/missions/9a2953d8-c26d-4f5b-9c56-efd9c1e774da_Windswept Plains
+suppress_return_hub false
+
+event_index 2
+event meta_event start_validation
+mission_path campaigns/617898a6-9560-43f1-8168-e51f4c4cb67b_Polpat/missions/9a2953d8-c26d-4f5b-9c56-efd9c1e774da_Windswept Plains
+
+event_index 3
+event meta_event start_level
+mission_path campaigns/617898a6-9560-43f1-8168-e51f4c4cb67b_Polpat/missions/9a2953d8-c26d-4f5b-9c56-efd9c1e774da_Windswept Plains
+level_index 1
+sets_checkpoint true
+
+event_index 4
+event super_event build_player_from_data
+entity_index 0
+
+event_index 5
+event sub_level_event aggro_check
+
+event_index 6
+event level_event turn_start
+entity_index 0
+
+event_index 7
+event level_event player_turn_move
+
+event_index 8
+event player_input_event player_move_action
+destination 0 -2
+force_attack_step true
+
+event_index 9
+event level_event move_entity
+entity_index 0
+destination 0 -2
+is_forced false
+
+event_index 10
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 11
+event sub_level_event aggro_check
+
+event_index 12
+event sub_level_event check_level_end
+
+event_index 13
+event level_event clear_highlights
+
+event_index 14
+event level_event player_turn_attack
+force_attack_step true
+
+event_index 15
+event player_input_event player_use_skill
+skill_id blink
+target 1 -4
+
+event_index 16
+event level_event clear_prepared_skill
+
+event_index 17
+event level_event clear_highlights
+
+event_index 18
+event level_event use_skill
+caster_index 0
+skill_id blink
+target 1 -4
+
+event_index 19
+event level_event move_entity
+entity_index 0
+destination 1 -4
+is_forced false
+
+event_index 20
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 21
+event sub_level_event aggro_check
+
+event_index 22
+event sub_level_event check_level_end
+
+event_index 23
+event player_input_event swap_hands
+
+event_index 24
+event player_input_event player_use_skill
+skill_id skewer
+target 1 -5
+
+event_index 25
+event level_event clear_prepared_skill
+
+event_index 26
+event level_event clear_highlights
+
+event_index 27
+event level_event use_skill
+caster_index 0
+skill_id skewer
+target 1 -5
+
+event_index 28
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 16
+triggers_effects true
+heals_attacker false
+
+event_index 29
+event meta_event accelerating_wait
+
+event_index 30
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 14
+triggers_effects true
+heals_attacker false
+
+event_index 31
+event level_event turn_end
+entity_index 0
+
+event_index 32
+event level_event turn_start
+entity_index 3
+
+event_index 33
+event level_event enemy_turn_move
+entity_index 3
+
+event_index 34
+event level_event enemy_turn_attack
+entity_index 3
+
+event_index 35
+event meta_event wait
+duration_milliseconds 500
+
+event_index 36
+event level_event use_skill
+caster_index 3
+skill_id cleave
+target 1 -4
+
+event_index 37
+event sub_level_event attack
+attacker_index 3
+defender_index 0
+outgoing_damage 5
+triggers_effects true
+heals_attacker false
+
+event_index 38
+event meta_event accelerating_wait
+
+event_index 39
+event sub_level_event damage
+attacker_index 3
+defender_index 0
+amount 5
+triggers_effects true
+heals_attacker false
+
+event_index 40
+event meta_event accelerating_wait
+
+event_index 41
+event sub_level_event stun
+attacker_index 3
+defender_index 0
+stun_duration 1
+
+event_index 42
+event level_event turn_end
+entity_index 3
+
+event_index 43
+event level_event turn_start
+entity_index 0
+
+event_index 44
+event level_event turn_end
+entity_index 0
+
+event_index 45
+event level_event turn_start
+entity_index 3
+
+event_index 46
+event level_event enemy_turn_move
+entity_index 3
+
+event_index 47
+event level_event enemy_turn_attack
+entity_index 3
+
+event_index 48
+event meta_event wait
+duration_milliseconds 500
+
+event_index 49
+event level_event use_skill
+caster_index 3
+skill_id throw
+target 1 -4
+
+event_index 50
+event sub_level_event attack
+attacker_index 3
+defender_index 0
+outgoing_damage 9
+triggers_effects true
+heals_attacker false
+
+event_index 51
+event meta_event accelerating_wait
+
+event_index 52
+event sub_level_event damage
+attacker_index 3
+defender_index 0
+amount 9
+triggers_effects true
+heals_attacker false
+
+event_index 53
+event level_event turn_end
+entity_index 3
+
+event_index 54
+event level_event turn_start
+entity_index 0
+
+event_index 55
+event level_event player_turn_move
+
+event_index 56
+event player_input_event player_move_action
+destination 0 -5
+force_attack_step false
+
+event_index 57
+event level_event move_entity
+entity_index 0
+destination 0 -5
+is_forced false
+
+event_index 58
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 59
+event sub_level_event aggro_check
+
+event_index 60
+event sub_level_event check_level_end
+
+event_index 61
+event level_event clear_highlights
+
+event_index 62
+event level_event player_turn_attack
+force_attack_step false
+
+event_index 63
+event player_input_event swap_hands
+
+event_index 64
+event player_input_event player_use_skill
+skill_id impale
+target 1 -5
+
+event_index 65
+event level_event clear_prepared_skill
+
+event_index 66
+event level_event clear_highlights
+
+event_index 67
+event level_event use_skill
+caster_index 0
+skill_id impale
+target 1 -5
+
+event_index 68
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 12
+triggers_effects true
+heals_attacker false
+
+event_index 69
+event meta_event accelerating_wait
+
+event_index 70
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 10
+triggers_effects true
+heals_attacker false
+
+event_index 71
+event sub_level_event death
+entity_index 3
+
+event_index 72
+event sub_level_event check_level_end
+
+event_index 73
+event level_event turn_end
+entity_index 0
+
+event_index 74
+event level_event turn_start
+entity_index 0
+
+event_index 75
+event level_event player_turn_move
+
+event_index 76
+event player_input_event player_move_action
+destination 1 -4
+force_attack_step false
+
+event_index 77
+event level_event move_entity
+entity_index 0
+destination 1 -4
+is_forced false
+
+event_index 78
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 79
+event sub_level_event pickup_items
+entity_index 0
+position 1 -5
+
+event_index 80
+event sub_level_event aggro_check
+
+event_index 81
+event sub_level_event check_level_end
+
+event_index 82
+event level_event clear_highlights
+
+event_index 83
+event level_event player_turn_attack
+force_attack_step false
+
+event_index 84
+event level_event turn_end
+entity_index 0
+
+event_index 85
+event level_event turn_start
+entity_index 0
+
+event_index 86
+event level_event player_turn_move
+
+event_index 87
+event player_input_event player_toggle_ui_surface
+surface inventory
+
+event_index 88
+event meta_event toggle_ui_surface
+surface inventory
+
+event_index 89
+event player_input_event player_use_inventory_item
+inventory_slot_index 2
+off_hand false
+
+event_index 90
+event player_event equip_item
+inventory_slot_index 2
+gear_slot coat
+
+event_index 91
+event player_input_event player_swap_inventory_items
+slot_a_index 1
+slot_b_index 94
+
+event_index 92
+event player_event swap_inventory_items
+slot_a_index 1
+slot_b_index 94
+
+event_index 93
+event player_input_event player_use_inventory_item
+inventory_slot_index 94
+off_hand false
+
+event_index 94
+event player_event equip_item
+inventory_slot_index 94
+gear_slot main_hand
+
+event_index 95
+event player_input_event player_salvage_inventory_region
+start_slot 3
+end_slot 0
+
+event_index 96
+event player_event salvage_item
+inventory_slot_index 2
+
+event_index 97
+event player_event salvage_item
+inventory_slot_index 0
+
+event_index 98
+event player_input_event player_move_action
+destination -1 -5
+force_attack_step true
+
+event_index 99
+event level_event move_entity
+entity_index 0
+destination -1 -5
+is_forced false
+
+event_index 100
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 101
+event sub_level_event aggro_check
+
+event_index 102
+event sub_level_event check_level_end
+
+event_index 103
+event level_event clear_highlights
+
+event_index 104
+event level_event player_turn_attack
+force_attack_step true
+
+event_index 105
+event player_input_event player_use_skill
+skill_id blink
+target -4 -6
+
+event_index 106
+event level_event clear_prepared_skill
+
+event_index 107
+event level_event clear_highlights
+
+event_index 108
+event level_event use_skill
+caster_index 0
+skill_id blink
+target -4 -6
+
+event_index 109
+event level_event move_entity
+entity_index 0
+destination -4 -6
+is_forced false
+
+event_index 110
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 111
+event sub_level_event aggro_check
+
+event_index 112
+event sub_level_event check_level_end
+
+event_index 113
+event player_input_event player_use_skill
+skill_id that_which_explodes
+
+event_index 114
+event level_event clear_prepared_skill
+
+event_index 115
+event level_event clear_highlights
+
+event_index 116
+event level_event use_skill
+caster_index 0
+skill_id that_which_explodes
+
+event_index 117
+event sub_level_event create_effect
+caster_index 0
+receiver_index 0
+effect_id that_which_explodes
+duration 2
+
+event_index 118
+event player_input_event swap_hands
+
+event_index 119
+event player_input_event player_use_skill
+skill_id replenish
+
+event_index 120
+event level_event clear_prepared_skill
+
+event_index 121
+event level_event clear_highlights
+
+event_index 122
+event level_event use_skill
+caster_index 0
+skill_id replenish
+
+event_index 123
+event sub_level_event heal
+entity_index 0
+amount 27
+
+event_index 124
+event player_input_event player_use_skill
+skill_id spinblade
+
+event_index 125
+event level_event clear_prepared_skill
+
+event_index 126
+event level_event clear_highlights
+
+event_index 127
+event level_event use_skill
+caster_index 0
+skill_id spinblade
+
+event_index 128
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects true
+heals_attacker false
+
+event_index 129
+event meta_event accelerating_wait
+
+event_index 130
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 6
+triggers_effects true
+heals_attacker false
+
+event_index 131
+event meta_event accelerating_wait
+
+event_index 132
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 8
+triggers_effects true
+heals_attacker false
+
+event_index 133
+event meta_event accelerating_wait
+
+event_index 134
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 8
+triggers_effects true
+heals_attacker false
+
+event_index 135
+event level_event turn_end
+entity_index 0
+
+event_index 136
+event level_event turn_start
+entity_index 1
+
+event_index 137
+event level_event enemy_turn_move
+entity_index 1
+
+event_index 138
+event level_event enemy_turn_attack
+entity_index 1
+
+event_index 139
+event meta_event wait
+duration_milliseconds 500
+
+event_index 140
+event level_event use_skill
+caster_index 1
+skill_id impale
+target -4 -6
+
+event_index 141
+event sub_level_event attack
+attacker_index 1
+defender_index 0
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 142
+event meta_event accelerating_wait
+
+event_index 143
+event sub_level_event damage
+attacker_index 1
+defender_index 0
+amount 5
+triggers_effects true
+heals_attacker false
+
+event_index 144
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 145
+event meta_event accelerating_wait
+
+event_index 146
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 147
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 148
+event meta_event accelerating_wait
+
+event_index 149
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 150
+event level_event turn_end
+entity_index 1
+
+event_index 151
+event level_event turn_start
+entity_index 2
+
+event_index 152
+event level_event enemy_turn_move
+entity_index 2
+
+event_index 153
+event level_event enemy_turn_attack
+entity_index 2
+
+event_index 154
+event meta_event wait
+duration_milliseconds 500
+
+event_index 155
+event level_event use_skill
+caster_index 2
+skill_id cleave
+target -4 -6
+
+event_index 156
+event sub_level_event attack
+attacker_index 2
+defender_index 0
+outgoing_damage 5
+triggers_effects true
+heals_attacker false
+
+event_index 157
+event meta_event accelerating_wait
+
+event_index 158
+event sub_level_event damage
+attacker_index 2
+defender_index 0
+amount 3
+triggers_effects true
+heals_attacker false
+
+event_index 159
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 160
+event meta_event accelerating_wait
+
+event_index 161
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 162
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 163
+event meta_event accelerating_wait
+
+event_index 164
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 165
+event sub_level_event death
+entity_index 1
+
+event_index 166
+event sub_level_event check_level_end
+
+event_index 167
+event meta_event accelerating_wait
+
+event_index 168
+event sub_level_event stun
+attacker_index 2
+defender_index 0
+stun_duration 1
+
+event_index 169
+event level_event turn_end
+entity_index 2
+
+event_index 170
+event level_event turn_start
+entity_index 0
+
+event_index 171
+event level_event turn_end
+entity_index 0
+
+event_index 172
+event level_event turn_start
+entity_index 2
+
+event_index 173
+event level_event enemy_turn_move
+entity_index 2
+
+event_index 174
+event level_event enemy_turn_attack
+entity_index 2
+
+event_index 175
+event meta_event wait
+duration_milliseconds 500
+
+event_index 176
+event level_event use_skill
+caster_index 2
+skill_id throw
+target -4 -6
+
+event_index 177
+event sub_level_event attack
+attacker_index 2
+defender_index 0
+outgoing_damage 9
+triggers_effects true
+heals_attacker false
+
+event_index 178
+event meta_event accelerating_wait
+
+event_index 179
+event sub_level_event damage
+attacker_index 2
+defender_index 0
+amount 7
+triggers_effects true
+heals_attacker false
+
+event_index 180
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 181
+event meta_event accelerating_wait
+
+event_index 182
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 183
+event sub_level_event death
+entity_index 2
+
+event_index 184
+event sub_level_event check_level_end
+
+event_index 185
+event level_event turn_end
+entity_index 2
+
+event_index 186
+event level_event turn_start
+entity_index 0
+
+event_index 187
+event level_event player_turn_move
+
+event_index 188
+event sub_level_event end_effect
+entity_index 0
+effect_id that_which_explodes
+
+event_index 189
+event player_input_event player_move_action
+destination -5 -5
+force_attack_step false
+
+event_index 190
+event level_event move_entity
+entity_index 0
+destination -5 -5
+is_forced false
+
+event_index 191
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 192
+event sub_level_event pickup_items
+entity_index 0
+position -4 -5
+
+event_index 193
+event sub_level_event pickup_items
+entity_index 0
+position -5 -6
+
+event_index 194
+event sub_level_event aggro_check
+
+event_index 195
+event sub_level_event check_level_end
+
+event_index 196
+event level_event clear_highlights
+
+event_index 197
+event level_event player_turn_attack
+force_attack_step false
+
+event_index 198
+event level_event turn_end
+entity_index 0
+
+event_index 199
+event level_event turn_start
+entity_index 0
+
+event_index 200
+event level_event player_turn_move
+
+event_index 201
+event player_input_event player_use_inventory_item
+inventory_slot_index 5
+off_hand false
+
+event_index 202
+event player_event equip_item
+inventory_slot_index 5
+gear_slot pants
+
+event_index 203
+event player_input_event player_use_inventory_item
+inventory_slot_index 4
+off_hand false
+
+event_index 204
+event player_event equip_item
+inventory_slot_index 4
+gear_slot amulet
+
+event_index 205
+event player_input_event player_swap_inventory_items
+slot_a_index 3
+slot_b_index 94
+
+event_index 206
+event player_event swap_inventory_items
+slot_a_index 3
+slot_b_index 94
+
+event_index 207
+event player_input_event player_salvage_inventory_region
+start_slot 0
+end_slot 6
+
+event_index 208
+event player_event salvage_item
+inventory_slot_index 6
+
+event_index 209
+event player_event salvage_item
+inventory_slot_index 5
+
+event_index 210
+event player_event salvage_item
+inventory_slot_index 4
+
+event_index 211
+event player_event salvage_item
+inventory_slot_index 3
+
+event_index 212
+event player_event salvage_item
+inventory_slot_index 2
+
+event_index 213
+event player_event salvage_item
+inventory_slot_index 1
+
+event_index 214
+event player_event salvage_item
+inventory_slot_index 0
+
+event_index 215
+event player_input_event player_move_action
+destination -4 -7
+force_attack_step true
+
+event_index 216
+event level_event move_entity
+entity_index 0
+destination -4 -7
+is_forced false
+
+event_index 217
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 218
+event sub_level_event aggro_check
+
+event_index 219
+event sub_level_event check_level_end
+
+event_index 220
+event level_event clear_highlights
+
+event_index 221
+event level_event player_turn_attack
+force_attack_step true
+
+event_index 222
+event player_input_event player_use_skill
+skill_id blink
+target -4 -10
+
+event_index 223
+event level_event clear_prepared_skill
+
+event_index 224
+event level_event clear_highlights
+
+event_index 225
+event level_event use_skill
+caster_index 0
+skill_id blink
+target -4 -10
+
+event_index 226
+event level_event move_entity
+entity_index 0
+destination -4 -10
+is_forced false
+
+event_index 227
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 228
+event sub_level_event aggro_check
+
+event_index 229
+event sub_level_event check_level_end
+
+event_index 230
+event meta_event end_level
+continuation default
+suppress_return_hub false
+
+event_index 231
+event super_event build_data_from_player
+entity_index 0
+
+event_index 232
+event meta_event start_level
+mission_path campaigns/617898a6-9560-43f1-8168-e51f4c4cb67b_Polpat/missions/9a2953d8-c26d-4f5b-9c56-efd9c1e774da_Windswept Plains
+level_index 2
+sets_checkpoint true
+
+event_index 233
+event super_event build_player_from_data
+entity_index 0
+
+event_index 234
+event sub_level_event aggro_check
+
+event_index 235
+event level_event turn_start
+entity_index 0
+
+event_index 236
+event level_event player_turn_move
+
+event_index 237
+event player_input_event player_move_action
+destination 2 -2
+force_attack_step false
+
+event_index 238
+event level_event move_entity
+entity_index 0
+destination 2 -2
+is_forced false
+
+event_index 239
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 240
+event sub_level_event aggro_check
+
+event_index 241
+event sub_level_event check_level_end
+
+event_index 242
+event level_event clear_highlights
+
+event_index 243
+event level_event player_turn_attack
+force_attack_step false
+
+event_index 244
+event player_input_event player_prepare_skill
+caster_index 0
+skill_id blink
+
+event_index 245
+event level_event highlight_tiles
+tile_positions 1 -5 3 -5 4 -5 5 -5 0 -4 1 -4 2 -4 3 -4 5 -4 0 -3 1 -3 2 -3 3 -3 4 -3 -1 -2 0 -2 1 -2 3 -2 4 -2 5 -2 -1 -1 0 -1 1 -1 2 -1 3 -1 0 0
+
+event_index 246
+event player_input_event player_use_skill
+skill_id blink
+target 3 -5
+
+event_index 247
+event level_event clear_prepared_skill
+
+event_index 248
+event level_event clear_highlights
+
+event_index 249
+event level_event use_skill
+caster_index 0
+skill_id blink
+target 3 -5
+
+event_index 250
+event level_event move_entity
+entity_index 0
+destination 3 -5
+is_forced false
+
+event_index 251
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 252
+event sub_level_event aggro_check
+
+event_index 253
+event sub_level_event check_level_end
+
+event_index 254
+event player_input_event player_use_skill
+skill_id that_which_explodes
+
+event_index 255
+event level_event clear_prepared_skill
+
+event_index 256
+event level_event clear_highlights
+
+event_index 257
+event level_event use_skill
+caster_index 0
+skill_id that_which_explodes
+
+event_index 258
+event sub_level_event create_effect
+caster_index 0
+receiver_index 0
+effect_id that_which_explodes
+duration 2
+
+event_index 259
+event player_input_event player_use_skill
+skill_id spinblade
+
+event_index 260
+event level_event clear_prepared_skill
+
+event_index 261
+event level_event clear_highlights
+
+event_index 262
+event level_event use_skill
+caster_index 0
+skill_id spinblade
+
+event_index 263
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 264
+event meta_event accelerating_wait
+
+event_index 265
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 7
+triggers_effects true
+heals_attacker false
+
+event_index 266
+event meta_event accelerating_wait
+
+event_index 267
+event sub_level_event attack
+attacker_index 0
+defender_index 4
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 268
+event meta_event accelerating_wait
+
+event_index 269
+event sub_level_event damage
+attacker_index 0
+defender_index 4
+amount 7
+triggers_effects true
+heals_attacker false
+
+event_index 270
+event meta_event accelerating_wait
+
+event_index 271
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 272
+event meta_event accelerating_wait
+
+event_index 273
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 7
+triggers_effects true
+heals_attacker false
+
+event_index 274
+event level_event turn_end
+entity_index 0
+
+event_index 275
+event level_event turn_start
+entity_index 2
+
+event_index 276
+event level_event enemy_turn_move
+entity_index 2
+
+event_index 277
+event level_event enemy_turn_attack
+entity_index 2
+
+event_index 278
+event meta_event wait
+duration_milliseconds 500
+
+event_index 279
+event level_event use_skill
+caster_index 2
+skill_id impale
+target 3 -5
+
+event_index 280
+event sub_level_event attack
+attacker_index 2
+defender_index 0
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 281
+event meta_event accelerating_wait
+
+event_index 282
+event sub_level_event damage
+attacker_index 2
+defender_index 0
+amount 5
+triggers_effects true
+heals_attacker false
+
+event_index 283
+event sub_level_event attack
+attacker_index 0
+defender_index 4
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 284
+event meta_event accelerating_wait
+
+event_index 285
+event sub_level_event damage
+attacker_index 0
+defender_index 4
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 286
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 287
+event meta_event accelerating_wait
+
+event_index 288
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 289
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 290
+event meta_event accelerating_wait
+
+event_index 291
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 292
+event level_event turn_end
+entity_index 2
+
+event_index 293
+event level_event turn_start
+entity_index 3
+
+event_index 294
+event level_event enemy_turn_move
+entity_index 3
+
+event_index 295
+event level_event enemy_turn_attack
+entity_index 3
+
+event_index 296
+event meta_event wait
+duration_milliseconds 500
+
+event_index 297
+event level_event use_skill
+caster_index 3
+skill_id impale
+target 3 -5
+
+event_index 298
+event sub_level_event attack
+attacker_index 3
+defender_index 0
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 299
+event meta_event accelerating_wait
+
+event_index 300
+event sub_level_event damage
+attacker_index 3
+defender_index 0
+amount 5
+triggers_effects true
+heals_attacker false
+
+event_index 301
+event sub_level_event attack
+attacker_index 0
+defender_index 4
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 302
+event meta_event accelerating_wait
+
+event_index 303
+event sub_level_event damage
+attacker_index 0
+defender_index 4
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 304
+event sub_level_event death
+entity_index 4
+
+event_index 305
+event sub_level_event check_level_end
+
+event_index 306
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 307
+event meta_event accelerating_wait
+
+event_index 308
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 309
+event sub_level_event death
+entity_index 3
+
+event_index 310
+event sub_level_event check_level_end
+
+event_index 311
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 312
+event meta_event accelerating_wait
+
+event_index 313
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 8
+triggers_effects false
+heals_attacker false
+
+event_index 314
+event sub_level_event death
+entity_index 2
+
+event_index 315
+event sub_level_event check_level_end
+
+event_index 316
+event level_event turn_end
+entity_index 3
+
+event_index 317
+event level_event turn_start
+entity_index 4
+
+event_index 318
+event level_event turn_start
+entity_index 1
+
+event_index 319
+event level_event enemy_turn_move
+entity_index 1
+
+event_index 320
+event meta_event wait
+duration_milliseconds 500
+
+event_index 321
+event level_event move_entity
+entity_index 1
+destination 3 -6
+is_forced false
+
+event_index 322
+event sub_level_event pickup_around
+entity_index 1
+
+event_index 323
+event sub_level_event aggro_check
+
+event_index 324
+event sub_level_event check_level_end
+
+event_index 325
+event level_event enemy_turn_attack
+entity_index 1
+
+event_index 326
+event meta_event wait
+duration_milliseconds 500
+
+event_index 327
+event level_event use_skill
+caster_index 1
+skill_id chop
+target 3 -5
+
+event_index 328
+event sub_level_event attack
+attacker_index 1
+defender_index 0
+outgoing_damage 9
+triggers_effects true
+heals_attacker false
+
+event_index 329
+event meta_event accelerating_wait
+
+event_index 330
+event sub_level_event damage
+attacker_index 1
+defender_index 0
+amount 7
+triggers_effects true
+heals_attacker false
+
+event_index 331
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 332
+event meta_event accelerating_wait
+
+event_index 333
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 334
+event level_event turn_end
+entity_index 1
+
+event_index 335
+event level_event turn_start
+entity_index 0
+
+event_index 336
+event level_event player_turn_move
+
+event_index 337
+event player_input_event player_move_action
+destination 4 -5
+force_attack_step false
+
+event_index 338
+event level_event move_entity
+entity_index 0
+destination 4 -5
+is_forced false
+
+event_index 339
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 340
+event sub_level_event pickup_items
+entity_index 0
+position 4 -6
+
+event_index 341
+event sub_level_event pickup_items
+entity_index 0
+position 2 -5
+
+event_index 342
+event sub_level_event pickup_items
+entity_index 0
+position 4 -4
+
+event_index 343
+event sub_level_event aggro_check
+
+event_index 344
+event sub_level_event check_level_end
+
+event_index 345
+event level_event clear_highlights
+
+event_index 346
+event level_event player_turn_attack
+force_attack_step false
+
+event_index 347
+event player_input_event swap_hands
+
+event_index 348
+event player_input_event player_use_skill
+skill_id replenish
+
+event_index 349
+event level_event clear_prepared_skill
+
+event_index 350
+event level_event clear_highlights
+
+event_index 351
+event level_event use_skill
+caster_index 0
+skill_id replenish
+
+event_index 352
+event sub_level_event heal
+entity_index 0
+amount 29
+
+event_index 353
+event player_input_event player_use_skill
+skill_id chop
+target 3 -6
+
+event_index 354
+event level_event clear_prepared_skill
+
+event_index 355
+event level_event clear_highlights
+
+event_index 356
+event level_event use_skill
+caster_index 0
+skill_id chop
+target 3 -6
+
+event_index 357
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 13
+triggers_effects true
+heals_attacker false
+
+event_index 358
+event meta_event accelerating_wait
+
+event_index 359
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 11
+triggers_effects true
+heals_attacker false
+
+event_index 360
+event level_event turn_end
+entity_index 0
+
+event_index 361
+event level_event turn_start
+entity_index 1
+
+event_index 362
+event level_event enemy_turn_move
+entity_index 1
+
+event_index 363
+event level_event enemy_turn_attack
+entity_index 1
+
+event_index 364
+event meta_event wait
+duration_milliseconds 500
+
+event_index 365
+event level_event use_skill
+caster_index 1
+skill_id cleave
+target 4 -5
+
+event_index 366
+event sub_level_event attack
+attacker_index 1
+defender_index 0
+outgoing_damage 6
+triggers_effects true
+heals_attacker false
+
+event_index 367
+event meta_event accelerating_wait
+
+event_index 368
+event sub_level_event damage
+attacker_index 1
+defender_index 0
+amount 4
+triggers_effects true
+heals_attacker false
+
+event_index 369
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 9
+triggers_effects false
+heals_attacker false
+
+event_index 370
+event meta_event accelerating_wait
+
+event_index 371
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 7
+triggers_effects false
+heals_attacker false
+
+event_index 372
+event sub_level_event death
+entity_index 1
+
+event_index 373
+event sub_level_event check_level_end
+
+event_index 374
+event meta_event accelerating_wait
+
+event_index 375
+event sub_level_event stun
+attacker_index 1
+defender_index 0
+stun_duration 1
+
+event_index 376
+event level_event turn_end
+entity_index 1
+
+event_index 377
+event level_event turn_start
+entity_index 0
+
+event_index 378
+event level_event player_turn_move
+
+event_index 379
+event sub_level_event end_effect
+entity_index 0
+effect_id that_which_explodes
+
+event_index 380
+event player_input_event player_move_action
+destination 2 -7
+force_attack_step true
+
+event_index 381
+event level_event move_entity
+entity_index 0
+destination 2 -7
+is_forced false
+
+event_index 382
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 383
+event sub_level_event pickup_items
+entity_index 0
+position 3 -6
+
+event_index 384
+event sub_level_event aggro_check
+
+event_index 385
+event sub_level_event check_level_end
+
+event_index 386
+event level_event clear_highlights
+
+event_index 387
+event level_event player_turn_attack
+force_attack_step true
+
+event_index 388
+event player_input_event player_prepare_skill
+caster_index 0
+skill_id flash_strike
+
+event_index 389
+event level_event highlight_tiles
+tile_positions 0 -9 1 -9 0 -8 1 -8 2 -8 3 -8 1 -7 3 -7 4 -7 2 -6 3 -6 4 -6 5 -6 1 -5 2 -5 3 -5 4 -5 5 -5 0 -4 1 -4 2 -4 3 -4 4 -4 5 -4
+
+event_index 390
+event player_input_event player_use_skill
+skill_id flash_strike
+target 0 -9
+
+event_index 391
+event level_event clear_prepared_skill
+
+event_index 392
+event level_event clear_highlights
+
+event_index 393
+event level_event use_skill
+caster_index 0
+skill_id flash_strike
+target 0 -9
+
+event_index 394
+event level_event move_entity
+entity_index 0
+destination 0 -9
+is_forced false
+
+event_index 395
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 396
+event sub_level_event aggro_check
+
+event_index 397
+event sub_level_event check_level_end
+
+event_index 398
+event meta_event end_level
+continuation default
+suppress_return_hub false
+
+event_index 399
+event super_event build_data_from_player
+entity_index 0
+
+event_index 400
+event meta_event start_level
+mission_path campaigns/617898a6-9560-43f1-8168-e51f4c4cb67b_Polpat/missions/9a2953d8-c26d-4f5b-9c56-efd9c1e774da_Windswept Plains
+level_index 3
+sets_checkpoint true
+
+event_index 401
+event super_event build_player_from_data
+entity_index 0
+
+event_index 402
+event sub_level_event aggro_check
+
+event_index 403
+event level_event turn_start
+entity_index 0
+
+event_index 404
+event level_event player_turn_move
+
+event_index 405
+event player_input_event player_move_action
+destination -2 -2
+force_attack_step true
+
+event_index 406
+event level_event move_entity
+entity_index 0
+destination -2 -2
+is_forced false
+
+event_index 407
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 408
+event sub_level_event aggro_check
+
+event_index 409
+event sub_level_event check_level_end
+
+event_index 410
+event level_event clear_highlights
+
+event_index 411
+event level_event player_turn_attack
+force_attack_step true
+
+event_index 412
+event player_input_event player_prepare_skill
+caster_index 0
+skill_id blink
+
+event_index 413
+event level_event highlight_tiles
+tile_positions -4 -5 -5 -4 -4 -4 -5 -3 -4 -3 -5 -2 -4 -2 -3 -2 -4 -1 -2 -1 -1 -1 -3 0 -2 0 -1 0 0 0
+
+event_index 414
+event player_input_event player_use_skill
+skill_id blink
+target -4 -5
+
+event_index 415
+event level_event clear_prepared_skill
+
+event_index 416
+event level_event clear_highlights
+
+event_index 417
+event level_event use_skill
+caster_index 0
+skill_id blink
+target -4 -5
+
+event_index 418
+event level_event move_entity
+entity_index 0
+destination -4 -5
+is_forced false
+
+event_index 419
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 420
+event sub_level_event aggro_check
+
+event_index 421
+event sub_level_event check_level_end
+
+event_index 422
+event player_input_event player_toggle_ui_surface
+surface skills
+
+event_index 423
+event meta_event toggle_ui_surface
+surface skills
+
+event_index 424
+event player_input_event player_assign_utility_skill
+skill_id charged_bolt
+slot_index 1
+
+event_index 425
+event player_event equip_utility_skill
+skill_id charged_bolt
+slot_index 1
+
+event_index 426
+event player_input_event player_toggle_ui_surface
+surface skills
+
+event_index 427
+event meta_event toggle_ui_surface
+surface skills
+
+event_index 428
+event player_input_event player_use_skill
+skill_id that_which_explodes
+
+event_index 429
+event level_event clear_prepared_skill
+
+event_index 430
+event level_event clear_highlights
+
+event_index 431
+event level_event use_skill
+caster_index 0
+skill_id that_which_explodes
+
+event_index 432
+event sub_level_event create_effect
+caster_index 0
+receiver_index 0
+effect_id that_which_explodes
+duration 2
+
+event_index 433
+event player_input_event player_use_skill
+skill_id cleave
+target -3 -5
+
+event_index 434
+event level_event clear_prepared_skill
+
+event_index 435
+event level_event clear_highlights
+
+event_index 436
+event level_event use_skill
+caster_index 0
+skill_id cleave
+target -3 -5
+
+event_index 437
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects true
+heals_attacker false
+
+event_index 438
+event meta_event accelerating_wait
+
+event_index 439
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 6
+triggers_effects true
+heals_attacker false
+
+event_index 440
+event meta_event accelerating_wait
+
+event_index 441
+event sub_level_event stun
+attacker_index 0
+defender_index 2
+stun_duration 1
+
+event_index 442
+event level_event turn_end
+entity_index 0
+
+event_index 443
+event level_event turn_start
+entity_index 2
+
+event_index 444
+event level_event turn_end
+entity_index 2
+
+event_index 445
+event level_event turn_start
+entity_index 1
+
+event_index 446
+event level_event enemy_turn_move
+entity_index 1
+
+event_index 447
+event meta_event wait
+duration_milliseconds 500
+
+event_index 448
+event level_event move_entity
+entity_index 1
+destination -4 -6
+is_forced false
+
+event_index 449
+event sub_level_event pickup_around
+entity_index 1
+
+event_index 450
+event sub_level_event aggro_check
+
+event_index 451
+event sub_level_event check_level_end
+
+event_index 452
+event level_event enemy_turn_attack
+entity_index 1
+
+event_index 453
+event meta_event wait
+duration_milliseconds 500
+
+event_index 454
+event level_event use_skill
+caster_index 1
+skill_id chop
+target -4 -5
+
+event_index 455
+event sub_level_event attack
+attacker_index 1
+defender_index 0
+outgoing_damage 9
+triggers_effects true
+heals_attacker false
+
+event_index 456
+event meta_event accelerating_wait
+
+event_index 457
+event sub_level_event damage
+attacker_index 1
+defender_index 0
+amount 7
+triggers_effects true
+heals_attacker false
+
+event_index 458
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 459
+event meta_event accelerating_wait
+
+event_index 460
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 461
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 462
+event meta_event accelerating_wait
+
+event_index 463
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 464
+event level_event turn_end
+entity_index 1
+
+event_index 465
+event level_event turn_start
+entity_index 3
+
+event_index 466
+event level_event enemy_turn_move
+entity_index 3
+
+event_index 467
+event meta_event wait
+duration_milliseconds 500
+
+event_index 468
+event level_event move_entity
+entity_index 3
+destination -5 -4
+is_forced false
+
+event_index 469
+event sub_level_event pickup_around
+entity_index 3
+
+event_index 470
+event sub_level_event aggro_check
+
+event_index 471
+event sub_level_event check_level_end
+
+event_index 472
+event level_event enemy_turn_attack
+entity_index 3
+
+event_index 473
+event meta_event wait
+duration_milliseconds 500
+
+event_index 474
+event level_event use_skill
+caster_index 3
+skill_id chop
+target -4 -5
+
+event_index 475
+event sub_level_event attack
+attacker_index 3
+defender_index 0
+outgoing_damage 9
+triggers_effects true
+heals_attacker false
+
+event_index 476
+event meta_event accelerating_wait
+
+event_index 477
+event sub_level_event damage
+attacker_index 3
+defender_index 0
+amount 7
+triggers_effects true
+heals_attacker false
+
+event_index 478
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 479
+event meta_event accelerating_wait
+
+event_index 480
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 481
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 482
+event meta_event accelerating_wait
+
+event_index 483
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 484
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 485
+event meta_event accelerating_wait
+
+event_index 486
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 487
+event level_event turn_end
+entity_index 3
+
+event_index 488
+event level_event turn_start
+entity_index 0
+
+event_index 489
+event level_event player_turn_move
+
+event_index 490
+event player_input_event swap_hands
+
+event_index 491
+event player_input_event player_skip_move_to_skill
+skill_id replenish
+prepare false
+
+event_index 492
+event level_event clear_highlights
+
+event_index 493
+event level_event player_turn_attack
+force_attack_step true
+
+event_index 494
+event level_event clear_prepared_skill
+
+event_index 495
+event level_event clear_highlights
+
+event_index 496
+event level_event use_skill
+caster_index 0
+skill_id replenish
+
+event_index 497
+event sub_level_event heal
+entity_index 0
+amount 29
+
+event_index 498
+event player_input_event player_use_skill
+skill_id spinblade
+
+event_index 499
+event level_event clear_prepared_skill
+
+event_index 500
+event level_event clear_highlights
+
+event_index 501
+event level_event use_skill
+caster_index 0
+skill_id spinblade
+
+event_index 502
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 503
+event meta_event accelerating_wait
+
+event_index 504
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 5
+triggers_effects true
+heals_attacker false
+
+event_index 505
+event meta_event accelerating_wait
+
+event_index 506
+event sub_level_event attack
+attacker_index 0
+defender_index 2
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 507
+event meta_event accelerating_wait
+
+event_index 508
+event sub_level_event damage
+attacker_index 0
+defender_index 2
+amount 5
+triggers_effects true
+heals_attacker false
+
+event_index 509
+event sub_level_event death
+entity_index 2
+
+event_index 510
+event sub_level_event check_level_end
+
+event_index 511
+event meta_event accelerating_wait
+
+event_index 512
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 7
+triggers_effects true
+heals_attacker false
+
+event_index 513
+event meta_event accelerating_wait
+
+event_index 514
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 5
+triggers_effects true
+heals_attacker false
+
+event_index 515
+event level_event turn_end
+entity_index 0
+
+event_index 516
+event level_event turn_start
+entity_index 1
+
+event_index 517
+event level_event enemy_turn_move
+entity_index 1
+
+event_index 518
+event level_event enemy_turn_attack
+entity_index 1
+
+event_index 519
+event meta_event wait
+duration_milliseconds 500
+
+event_index 520
+event level_event use_skill
+caster_index 1
+skill_id cleave
+target -4 -5
+
+event_index 521
+event sub_level_event attack
+attacker_index 1
+defender_index 0
+outgoing_damage 6
+triggers_effects true
+heals_attacker false
+
+event_index 522
+event meta_event accelerating_wait
+
+event_index 523
+event sub_level_event damage
+attacker_index 1
+defender_index 0
+amount 4
+triggers_effects true
+heals_attacker false
+
+event_index 524
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 525
+event meta_event accelerating_wait
+
+event_index 526
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 527
+event sub_level_event attack
+attacker_index 0
+defender_index 1
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 528
+event meta_event accelerating_wait
+
+event_index 529
+event sub_level_event damage
+attacker_index 0
+defender_index 1
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 530
+event sub_level_event death
+entity_index 1
+
+event_index 531
+event sub_level_event check_level_end
+
+event_index 532
+event meta_event accelerating_wait
+
+event_index 533
+event sub_level_event stun
+attacker_index 1
+defender_index 0
+stun_duration 1
+
+event_index 534
+event level_event turn_end
+entity_index 1
+
+event_index 535
+event level_event turn_start
+entity_index 3
+
+event_index 536
+event level_event enemy_turn_move
+entity_index 3
+
+event_index 537
+event level_event enemy_turn_attack
+entity_index 3
+
+event_index 538
+event meta_event wait
+duration_milliseconds 500
+
+event_index 539
+event level_event use_skill
+caster_index 3
+skill_id cleave
+target -4 -5
+
+event_index 540
+event sub_level_event attack
+attacker_index 3
+defender_index 0
+outgoing_damage 6
+triggers_effects true
+heals_attacker false
+
+event_index 541
+event meta_event accelerating_wait
+
+event_index 542
+event sub_level_event damage
+attacker_index 3
+defender_index 0
+amount 4
+triggers_effects true
+heals_attacker false
+
+event_index 543
+event sub_level_event attack
+attacker_index 0
+defender_index 3
+outgoing_damage 8
+triggers_effects false
+heals_attacker false
+
+event_index 544
+event meta_event accelerating_wait
+
+event_index 545
+event sub_level_event damage
+attacker_index 0
+defender_index 3
+amount 6
+triggers_effects false
+heals_attacker false
+
+event_index 546
+event sub_level_event death
+entity_index 3
+
+event_index 547
+event sub_level_event check_level_end
+
+event_index 548
+event meta_event accelerating_wait
+
+event_index 549
+event sub_level_event stun
+attacker_index 3
+defender_index 0
+stun_duration 1
+
+event_index 550
+event level_event turn_end
+entity_index 3
+
+event_index 551
+event level_event turn_start
+entity_index 0
+
+event_index 552
+event level_event player_turn_move
+
+event_index 553
+event sub_level_event end_effect
+entity_index 0
+effect_id that_which_explodes
+
+event_index 554
+event player_input_event swap_hands
+
+event_index 555
+event player_input_event player_move_action
+destination -3 -5
+force_attack_step true
+
+event_index 556
+event level_event move_entity
+entity_index 0
+destination -3 -5
+is_forced false
+
+event_index 557
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 558
+event sub_level_event pickup_items
+entity_index 0
+position -5 -4
+
+event_index 559
+event sub_level_event pickup_items
+entity_index 0
+position -4 -6
+
+event_index 560
+event sub_level_event pickup_items
+entity_index 0
+position -3 -5
+
+event_index 561
+event sub_level_event aggro_check
+
+event_index 562
+event sub_level_event check_level_end
+
+event_index 563
+event level_event clear_highlights
+
+event_index 564
+event level_event player_turn_attack
+force_attack_step true
+
+event_index 565
+event player_input_event player_prepare_skill
+caster_index 0
+skill_id flash_strike
+
+event_index 566
+event level_event highlight_tiles
+tile_positions -5 -8 -4 -7 -4 -6 -4 -5 -6 -4 -5 -4 -4 -4 -5 -3 -4 -3 -5 -2 -4 -2 -3 -2 -2 -2
+
+event_index 567
+event player_input_event player_use_skill
+skill_id flash_strike
+target -5 -8
+
+event_index 568
+event level_event clear_prepared_skill
+
+event_index 569
+event level_event clear_highlights
+
+event_index 570
+event level_event use_skill
+caster_index 0
+skill_id flash_strike
+target -5 -8
+
+event_index 571
+event level_event move_entity
+entity_index 0
+destination -5 -8
+is_forced false
+
+event_index 572
+event sub_level_event pickup_around
+entity_index 0
+
+event_index 573
+event sub_level_event aggro_check
+
+event_index 574
+event sub_level_event check_level_end
+
+event_index 575
+event meta_event end_level
+continuation default
+suppress_return_hub false
+
+event_index 576
+event meta_event end_validation
+success true

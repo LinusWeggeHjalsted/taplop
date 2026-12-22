@@ -1,0 +1,48 @@
+Metadata
+file_format_version 5
+name Rock Cove
+hub_uuid c0c71a30-cddc-4632-a203-537e1a474e97
+
+Layout 6
+..     ..
+B... ...
+  D...E.
+  .....C
+   B..
+  A  !
+
+Decorations
+character_code A
+sprite tree_1
+color_index 4
+footprint 1 2
+layer
+sprite tree_1_canopy
+color_index 2
+layer
+sprite tree_1_moss
+color_index 2
+layer
+sprite tree_1_grass
+color_index 2
+layer
+sprite tree_1_grass_back
+color_index 2
+behind true
+
+character_code B
+sprite stone_1
+color_index 5
+footprint 0 0
+
+character_code C
+sprite stone_2
+color_index 5
+footprint 0 0
+
+NPCs
+character_code D
+npc_type gear_upgrader
+
+character_code E
+npc_type dream_guide

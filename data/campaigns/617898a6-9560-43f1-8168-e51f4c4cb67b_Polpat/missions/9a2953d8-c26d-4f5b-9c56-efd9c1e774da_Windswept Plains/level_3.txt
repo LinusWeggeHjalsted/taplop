@@ -1,0 +1,67 @@
+Metadata
+file_format_version 2
+
+Layout 9
+2=
+  1
+ 4.2
+ 5.1
+1..
+ ..4
+2....
+  .3..
+   ...!
+
+Entities
+character_code 1
+name Skeleton Berserker
+sprite skeleton_2
+color_index 4
+displays_weapons true
+max_health 20
+defense 0
+speed 1
+aggro_range 3
+main_hand_weapon_name Skeleton Axe
+main_hand_weapon_type axe
+main_hand_weapon_damage 5
+off_hand_weapon_name Skeleton Axe
+off_hand_weapon_type axe
+off_hand_weapon_damage 5
+coat_name Skeleton Coat
+coat_defense_bonus 2
+coat_health_bonus 3
+
+Decorations
+character_code 2
+sprite tree_4
+color_index 4
+footprint 1 2
+layer
+sprite tree_4_canopy
+color_index 2
+layer
+sprite tree_4_moss
+color_index 2
+layer
+sprite tree_4_grass
+color_index 2
+layer
+sprite tree_4_grass_back
+color_index 2
+behind true
+
+character_code 3
+sprite stone_2
+color_index 5
+footprint 0 0
+
+character_code 4
+sprite ruin_9
+color_index 0
+footprint 0 0
+
+character_code 5
+sprite ruin_8
+color_index 0
+footprint 0 0

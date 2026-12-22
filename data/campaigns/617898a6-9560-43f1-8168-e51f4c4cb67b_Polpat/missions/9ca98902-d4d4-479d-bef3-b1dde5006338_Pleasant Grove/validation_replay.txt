@@ -1,6 +1,6 @@
 Metadata
 file_format_version 3
-game_version 2026.11.242-dirty
+game_version 2026.12.8-dirty
 created 20261118_210839
 mission_uuid 9ca98902-d4d4-479d-bef3-b1dde5006338
 content_hash 32179090cdd61c725738e52d662e98b567fe2c0b7127f895b9d2d875cbe936f9

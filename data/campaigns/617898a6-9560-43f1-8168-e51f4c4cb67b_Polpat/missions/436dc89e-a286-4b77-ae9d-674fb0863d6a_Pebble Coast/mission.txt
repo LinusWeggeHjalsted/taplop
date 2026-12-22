@@ -1,0 +1,4 @@
+Metadata
+file_format_version 3
+mission_uuid 436dc89e-a286-4b77-ae9d-674fb0863d6a
+name Pebble Coast

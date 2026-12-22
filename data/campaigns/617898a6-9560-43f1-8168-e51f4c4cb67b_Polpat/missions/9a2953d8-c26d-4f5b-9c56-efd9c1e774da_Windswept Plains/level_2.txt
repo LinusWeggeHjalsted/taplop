@@ -1,0 +1,104 @@
+Metadata
+file_format_version 2
+
+Layout 11
+
+6=.
+ ....
+  .2..
+   ..1.
+ 5.1...
+ ....3.
+ .....4
+.......
+.....
+ ! 5
+
+Entities
+character_code 1
+name Skeleton Javelineer
+sprite skeleton_1
+color_index 4
+displays_weapons true
+max_health 20
+defense 0
+speed 1
+aggro_range 3
+main_hand_weapon_name Skeleton Spear
+main_hand_weapon_type spear
+main_hand_weapon_damage 5
+amulet_name Skeleton Amulet
+amulet_spell_damage 5
+pants_name Skeleton Pants
+pants_pickup_radius_bonus 2
+pants_health_bonus 3
+slot_4 charged_bolt
+
+character_code 2
+name Skeleton Berserker
+sprite skeleton_2
+color_index 4
+displays_weapons true
+max_health 20
+defense 0
+speed 1
+aggro_range 3
+main_hand_weapon_name Skeleton Axe
+main_hand_weapon_type axe
+main_hand_weapon_damage 5
+off_hand_weapon_name Skeleton Axe
+off_hand_weapon_type axe
+off_hand_weapon_damage 5
+coat_name Skeleton Coat
+coat_defense_bonus 2
+coat_health_bonus 3
+
+character_code 3
+name Wolf
+sprite wolf
+team 2
+color_index 1
+displays_weapons false
+max_health 20
+defense 0
+speed 1
+aggro_range 3
+main_hand_weapon_name Wolf Sword
+main_hand_weapon_type sword
+main_hand_weapon_damage 5
+boots_name Wolf Boots
+boots_speed_bonus 1
+boots_health_bonus 3
+slot_4 blink
+slot_5 howl
+
+Decorations
+character_code 4
+sprite statue_1
+color_index 0
+footprint 0 1
+
+character_code 5
+sprite tree_4
+color_index 4
+footprint 1 2
+layer
+sprite tree_4_canopy
+color_index 2
+layer
+sprite tree_4_moss
+color_index 2
+layer
+sprite tree_4_grass
+color_index 2
+layer
+sprite tree_4_grass_back
+color_index 2
+behind true
+
+character_code 6
+sprite ruin_1
+color_index 0
+footprint 0 0
+footprint 1 0
+footprint 0 1

@@ -1,0 +1,4 @@
+Metadata
+file_format_version 3
+mission_uuid 9a2953d8-c26d-4f5b-9c56-efd9c1e774da
+name Windswept Plains

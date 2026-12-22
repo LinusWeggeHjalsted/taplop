@@ -4,7 +4,7 @@ name Apple Orchard
 hub_uuid b03d0fc6-0883-465e-9411-aac4b60cd44f
 
 Layout 8
-.    0
+0    1
 . A..
 D...
 A..EC
@@ -82,4 +82,7 @@ npc_type gear_upgrader
 
 Exits
 character_code 0
+mission_uuid 9a2953d8-c26d-4f5b-9c56-efd9c1e774da
+
+character_code 1
 mission_uuid 47b63ab8-cc3b-4175-8a72-27c3806d56a7
