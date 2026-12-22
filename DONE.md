@@ -467,6 +467,7 @@ working rules).
 - [Prepared-skill tile-click confirm rides the shared bar + cooldown gate (live/replay asymmetry closed)](#prepared-skill-tile-click-confirm-rides-the-shared-bar--cooldown-gate-livereplay-asymmetry-closed)
 - [The console channel's semantic click verb - click_action](#the-console-channels-semantic-click-verb---clickaction)
 - [scripts/drive.sh - the one-shot drive wrapper](#scriptsdrivesh---the-one-shot-drive-wrapper)
+- [Revalidate Mission's success is the toast (not an error popup)](#revalidate-missions-success-is-the-toast-not-an-error-popup)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26446,3 +26447,37 @@ wrapper; the raw-pattern bullets stay as the mechanism's documentation.
   instrumentation prints vanished while the driven commands worked);
   diagnostics that must survive need the flushed writer, not
   debug.print.
+
+## Revalidate Mission's success is the toast (not an error popup)
+
+Author-reported: the mission editor's options-menu "Revalidate
+Mission" showed a PASSING revalidation as the error POPUP - a success
+wearing the failure surface (the toast system had landed after the
+revalidation UI, and this site was missed).
+
+- **Clean pass → toast "Revalidation passed".** The multi-toast
+  question (the click saves first, which toasts "Mission saved") was
+  already settled by the toast design: single-slot, a new toast
+  OVERWRITES - and for this composite verb the overwrite is the
+  desired behavior, the sub-step's toast yielding to the outcome's
+  within the same click (the same settle as the drill-in save →
+  "Campaign saved" precedent one entry up). DESIGN's "successes are
+  never simultaneous" rationale was rewritten accordingly - the
+  overwrite is load-bearing for composite verbs, not an accident
+  being tolerated.
+- **Pass WITH custom-art spec warnings keeps the POPUP.** The
+  revalidation success message can carry a multi-line eyes-open
+  report (the publish-checkpoint art-spec scan); a toast is one line,
+  and dropping the report would hide real problems behind a
+  one-liner. The popup is the multi-line surface; pinned with the
+  wrong-branch guard (the art-spec test now also asserts NO toast is
+  set). Failure paths (no replay yet / malformed / invalid) were
+  already popups and stay.
+- Tests: 1181 - the benign-edit rebind + the moved-dir rebase now
+  assert the toast (text pinned, pending_error null); the art-spec
+  test keeps its popup assertions. Live drive: the toast machinery
+  end-to-end (dump history.session.active_toast after an editor save
+  -> "Mission saved") - the revalidate toast rides the same surface,
+  and the view order confirms the toast renders over the still-open
+  options menu (emitted after the overlay stack, before the error
+  popup + top bar).

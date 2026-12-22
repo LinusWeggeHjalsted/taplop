@@ -6975,11 +6975,11 @@ test "revalidate: a benign edit re-binds the stored replay to the new content" {
     );
 
     pushRevalidateFixture(&history);
-    try testing.expect(history.session.pending_error != null);
-    try testing.expect(std.mem.indexOf(u8, history.session.pending_error.?, "Revalidation passed") != null);
-    // No custom art in the fixture mission - the success message carries
-    // no spec report.
-    try testing.expect(std.mem.indexOf(u8, history.session.pending_error.?, "Custom art spec warnings") == null);
+    // A clean pass is the TOAST (the one-line success contract), not the
+    // popup - the success-as-error complaint.
+    try testing.expect(history.session.pending_error == null);
+    try testing.expect(history.session.active_toast != null);
+    try testing.expectEqualStrings("Revalidation passed", history.session.active_toast.?.text);
 
     // Same run, new binding: events-derived turns + created + uuid are
     // kept, the content hash is the CURRENT dir's (and it changed).
@@ -7033,7 +7033,10 @@ test "revalidate: non-conforming custom art rides the success message" {
     try playFixtureRunToCompletion(&history, false);
 
     pushRevalidateFixture(&history);
+    // The pass-with-warnings keeps the POPUP (the multi-line eyes-open
+    // surface) - no toast.
     try testing.expect(history.session.pending_error != null);
+    try testing.expect(history.session.active_toast == null);
     const message = history.session.pending_error.?;
     try testing.expect(std.mem.indexOf(u8, message, "Revalidation passed") != null);
     try testing.expect(std.mem.indexOf(u8, message, "Custom art spec warnings:") != null);
@@ -9250,10 +9253,12 @@ test "revalidate: a renamed mission dir still replays (recorded paths rebase)" {
 
     // The rebase pointed every recorded mission_path at the artifact's
     // ACTUAL dir, so the run replays against the moved files and passes.
-    try testing.expect(history.session.pending_error != null);
-    try testing.expect(std.mem.indexOf(u8, history.session.pending_error.?, "Revalidation passed") != null);
+    // The clean pass is the toast, not the popup.
+    try testing.expect(history.session.pending_error == null);
+    try testing.expect(history.session.active_toast != null);
+    try testing.expectEqualStrings("Revalidation passed", history.session.active_toast.?.text);
     const moved = try harness.file_source.readFile(arena, renamed_path ++ "/validation_replay.txt");
-    try testing.expect(std.mem.indexOf(u8, moved, "Revalidation passed") == null); // the artifact is a session log, not the popup
+    try testing.expect(std.mem.indexOf(u8, moved, "Revalidation passed") == null); // the artifact is a session log, not the toast
 }
 
 test "revalidate: a referenced file gone missing rejects, never crashes" {

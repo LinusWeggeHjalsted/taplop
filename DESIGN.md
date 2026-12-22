@@ -2510,8 +2510,12 @@ import bug shipped silently BEHIND a successful re-boot).
   `SessionState.active_toast: ?Toast` (off the undoable GameState, so
   replay-safe by construction), `Toast = { text: []const u8,
   expires_at_session_us: u64 }`. Single-slot by design: a new toast
-  OVERWRITES (successes are rare and never simultaneous in practice;
-  a stack would be fit for a game this size). Text is duped into the
+  OVERWRITES (a stack would be fit for a game this size). The
+  overwrite is load-bearing for COMPOSITE verbs - a click whose
+  sub-steps each succeed (Revalidate Mission saves first, then
+  re-certifies: "Mission saved" yields to "Revalidation passed"
+  within the same click): the sub-step's toast gives way to the
+  outcome's, the message the user acted for. Text is duped into the
   durable history arena by `setToast` - the `setPendingError`
   convention, overwrite leaks the prior, clear drops the pointer.
 - **Lifetime** is `session_clock` - the pause-independent clock that
@@ -3450,7 +3454,12 @@ for the run-side design.
   rewrite) and is deliberately the shape the future server-side upload
   validation wants: the same error-returning path, no fail-fast
   wrapper. The orchestrator is entirely live-only (`!replaying`) - the
-  check reads current files, not recorded state.
+  check reads current files, not recorded state. The outcome surface:
+  a CLEAN pass is the toast ("Revalidation passed" - the click's save
+  toast yields to it, the single-slot overwrite); a pass carrying
+  custom-art spec warnings keeps the error POPUP (the multi-line
+  eyes-open report - a toast is one line); failures reject via the
+  popup.
 - **The recorded paths rebase onto the artifact's own dir.** The
   events embed the mission_path as it was at RECORDING time - and the
   campaign root (or the mission dir itself) can rename afterwards (the

@@ -228,10 +228,16 @@ fn revalidateMissionArtifact(history: *GameStateHistory, mission_dir: []const u8
             };
             // The publish-checkpoint art-spec report: revalidation PASSES
             // regardless (violations degrade to the magenta fallback at
-            // runtime), but the author certifies with eyes open - the
-            // success message carries the violation list when there is
-            // one (customSpriteSpecReport - same spec as the load warnings
-            // + the render gate).
+            // runtime), but the author certifies with eyes open - a clean
+            // pass is the toast ("Revalidation passed", the one-line
+            // contract); a pass WITH violations carries the multi-line
+            // report on the error POPUP (the eyes-open surface - a toast
+            // cannot hold a list, and dropping it would hide real
+            // problems behind a one-liner). The toast overwrites the
+            // save's "Mission saved" toast within the same click - the
+            // single-slot overwrite is load-bearing for composite verbs
+            // (the sub-step's toast yields to the outcome's; see DESIGN
+            // → Error Handling → Toast surface).
             const spec_report = customSpriteSpecReport(history, scratch);
             if (spec_report) |report| {
                 const message = std.fmt.allocPrint(
@@ -241,10 +247,7 @@ fn revalidateMissionArtifact(history: *GameStateHistory, mission_dir: []const u8
                 ) catch @panic("failed to format the revalidation success message");
                 history.session.setPendingError(history.history_arena.allocator(), message);
             } else {
-                history.session.setPendingError(
-                    history.history_arena.allocator(),
-                    "Revalidation passed - the stored replay again certifies the current mission content.",
-                );
+                history.session.setToast(history.history_arena.allocator(), "Revalidation passed");
             }
         },
     }
