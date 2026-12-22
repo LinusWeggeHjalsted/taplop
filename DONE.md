@@ -469,6 +469,7 @@ working rules).
 - [scripts/drive.sh - the one-shot drive wrapper](#scriptsdrivesh---the-one-shot-drive-wrapper)
 - [Revalidate Mission's success is the toast (not an error popup)](#revalidate-missions-success-is-the-toast-not-an-error-popup)
 - [The blur audit, step 1 - the legality validators name their events](#the-blur-audit-step-1---the-legality-validators-name-their-events)
+- [The blur audit, step 2 - the other message surfaces come back honest; one discarded-identity fix](#the-blur-audit-step-2---the-other-message-surfaces-come-back-honest-one-discarded-identity-fix)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26530,3 +26531,38 @@ the debug sees).
   toasts, popups, console errors, config-key warnings, and the
   situation-merge class (silently-substituted distinct user
   situations), which needs flow reading rather than grep.
+
+## The blur audit, step 2 - the other message surfaces come back honest; one discarded-identity fix
+
+Step 1's sweep (previous entry) extended to every other message surface,
+same posture - survey, classify, fix only what the failure question
+flags:
+
+- **Audited HONEST, no changes**: console-command errors (every
+  unknown-command/action/report message interpolates the offending
+  token; the one shared message - press/release's unknown-id - is
+  count-2, deliberate, commented, and carries the id), config-key
+  warnings (each carries key + section + file path - full identity
+  rides inside), toasts (outcome-identity is the fact; the
+  standalone-vs-hand-off "Mission saved" share is deliberate and
+  commented), and the 61 error-popup sites (per-case exact literals
+  throughout; the duplicates are one situation through two paths).
+  The blur class is not everywhere - it concentrates where grouping
+  was used as a line-saving device, and these surfaces never were.
+- **The one finding: `failReconstructionRead` (handlers/shared.zig) -
+  blur by DISCARDED identity.** The helper receives a per-case message
+  from all 57 call sites ("failed to read save file" vs "new_player.txt"
+  vs "mission level files" - the file identity) and used it only in the
+  LIVE branch; the checking-replay branch recorded a generic "a file
+  the recorded run references is missing or unreadable" and the
+  plain-replay panic said "(content changed?)" - the identity dropped
+  in exactly the two branches where a debug has nothing else (the
+  caller knew; the merge hid it). Both replay branches now format the
+  caller's message in ("replay: reconstruction read failed - {s}",
+  panic keeps its content-changed hint). The cheapest blur class to
+  fix: the identity was already at the boundary, passed as a
+  parameter and ignored.
+- Tests: 1181 pass; no test pinned the generic strings. Remaining
+  scope stays in TODO: the situation-merge class (silently-substituted
+  distinct user situations), which needs flow reading rather than
+  grep.

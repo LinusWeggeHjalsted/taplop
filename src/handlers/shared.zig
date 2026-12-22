@@ -37,12 +37,31 @@ pub fn failReconstructionRead(history: *GameStateHistory, message: []const u8) v
     // referenced file is gone), reported to the caller, never a crash
     // over the user's artifact. Recorded BEFORE the plain-replay panic
     // branch: checking mode sets `replaying` too, and its caller wants
-    // the report, not the integrity violation.
+    // the report, not the integrity violation. Both replay branches
+    // carry the caller's per-case message (WHICH file) - the identity
+    // the debug needs; a generic "a file" phrasing would blur every
+    // read site into one (the blur principle: a shared body must not
+    // silently forfeit cheaply-knowable identity - see DESIGN →
+    // Architecture, "Grouping is an equivalence claim").
     if (history.replay_checking) {
-        history.rejectReplay("replay: reconstruction read failed - a file the recorded run references is missing or unreadable");
+        var buffer: [192]u8 = undefined;
+        const recorded = std.fmt.bufPrint(
+            &buffer,
+            "replay: reconstruction read failed - {s}",
+            .{message},
+        ) catch "replay: reconstruction read failed";
+        history.rejectReplay(recorded);
         return;
     }
-    if (history.replaying) @panic("replay: reconstruction read failed (content changed?)");
+    if (history.replaying) {
+        var buffer: [192]u8 = undefined;
+        const panic_message = std.fmt.bufPrint(
+            &buffer,
+            "replay: reconstruction read failed - {s} (content changed?)",
+            .{message},
+        ) catch "replay: reconstruction read failed (content changed?)";
+        @panic(panic_message);
+    }
     history.session.setPendingError(history.history_arena.allocator(), message);
     history.load_error = true;
 }
