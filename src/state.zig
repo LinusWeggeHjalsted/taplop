@@ -2752,17 +2752,41 @@ pub const GameStateHistory = struct {
                     // Structural legality: same shape as the inspector toggle -
                     // the live path is the player inspector's Import buttons
                     // (the session data / autosave, the default save, and
-                    // the max-player loadout).
-                    .player_import_editor_player,
-                    .player_import_editor_new_player,
-                    .player_import_editor_max_player,
-                    => {
+                    // the max-player loadout). One prong per variant so the
+                    // rejection names the ACTUAL event: a grouped body
+                    // shares the gates but cannot know which variant
+                    // matched, and a representative name would point a
+                    // crafted-log debug at the neighboring event. (The wide
+                    // arms above keep family names - "inspector scalar
+                    // commit" - where per-variant naming is infeasible;
+                    // naming is per-variant whenever the count is small.)
+                    .player_import_editor_player => {
                         if (self.current_state.screen != .editor) {
                             self.rejectReplay("replay validation: player_import_editor_player outside editor screen");
                             return;
                         }
                         if (self.current_state.editor == null) {
                             self.rejectReplay("replay validation: player_import_editor_player with no editor");
+                            return;
+                        }
+                    },
+                    .player_import_editor_new_player => {
+                        if (self.current_state.screen != .editor) {
+                            self.rejectReplay("replay validation: player_import_editor_new_player outside editor screen");
+                            return;
+                        }
+                        if (self.current_state.editor == null) {
+                            self.rejectReplay("replay validation: player_import_editor_new_player with no editor");
+                            return;
+                        }
+                    },
+                    .player_import_editor_max_player => {
+                        if (self.current_state.screen != .editor) {
+                            self.rejectReplay("replay validation: player_import_editor_max_player outside editor screen");
+                            return;
+                        }
+                        if (self.current_state.editor == null) {
+                            self.rejectReplay("replay validation: player_import_editor_max_player with no editor");
                             return;
                         }
                     },
