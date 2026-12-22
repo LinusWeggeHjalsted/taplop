@@ -470,6 +470,7 @@ working rules).
 - [Revalidate Mission's success is the toast (not an error popup)](#revalidate-missions-success-is-the-toast-not-an-error-popup)
 - [The blur audit, step 1 - the legality validators name their events](#the-blur-audit-step-1---the-legality-validators-name-their-events)
 - [The blur audit, step 2 - the other message surfaces come back honest; one discarded-identity fix](#the-blur-audit-step-2---the-other-message-surfaces-come-back-honest-one-discarded-identity-fix)
+- [DESIGN sediment sweep - the layering prose restated as settled design](#design-sediment-sweep---the-layering-prose-restated-as-settled-design)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26566,3 +26567,50 @@ flags:
   scope stays in TODO: the situation-merge class (silently-substituted
   distinct user situations), which needs flow reading rather than
   grep.
+
+## DESIGN sediment sweep - the layering prose restated as settled design
+
+Follow-up to the blur-principle rewrite (the entry had become core +
+faces + a Refinement addendum, which reads as "the previous bit isn't
+precise enough" and invites distrust): the same test applied across
+all of DESIGN.md. The test: the file legitimately carries settled
+rules + rationale INCLUDING rejected alternatives with their failure
+modes; sediment is process narration - "used to", "no longer", "the
+old X is deleted", "died with", "was a gap", origin attributions
+("(playtest feedback)", "(the author's call)", "(found when ...)")
+- where DONE is the proper home.
+
+- **37 spots cleaned across seven clusters**: the replay-verification
+  section (its lead bullet was a changelog of the VERIFICATION bullet
+  below it; the "Semantic shift" passage duplicated both; the
+  mid-drain bullet narrated "was a gap" + a developer-as-player story
+  - also an impersonal-docs violation), the Escape chain + dedicated
+  toggle (playtest origins; the toggle-options_menu name-reclamation
+  archaeology; a deleted-shape parenthetical), the keybind wiring
+  sites + dispatch convergence ("NO LONGER a site ... the old
+  per-action line is gone"), web platform/audio (visibility-pause
+  attribution, the two-phase boot gate, the removed snapshot+diff),
+  error popup/toast (the "originally built with a pixel offset"
+  parenthetical; the OS-zip origin story), gear upgrading ("no
+  longer" x3, "the retired wealth-gap model did", "they left the
+  file"), and small tails (camera pan, A* heuristic + AI tiebreak
+  stated as our past instead of the alternative's property, the
+  end_hub used-to-be-no-op note, config-load leak prose, exit
+  resolution, the XDG "SETTLED the other way (the author's call)").
+  Every rewrite KEEPS the why (rejected alternatives stay, stated
+  neutrally - "a Manhattan heuristic overestimates diagonally"
+  rather than "the old Manhattan heuristic overestimated"); only the
+  narration moves out, and DONE already carried it (most spots even
+  pointed there).
+- **Deliberately left**: the Level Editor sections' "landed" status
+  vocabulary ("the ENEMY tool is landed", "(landed: ...)" in
+  headings) - a consistent build-status idiom the whole section (and
+  AGENTS's own key-files pointer to the "Implemented paragraph")
+  is built around, not scattered sediment; converting it is a
+  structural decision about how the editor sections carry status,
+  not a tail edit. Also left: runtime "the old one / old file"
+  (current semantics), "the author" as the mission-author domain
+  term, and hash-comparison "no longer matches" (state, not
+  history).
+- Gates: dash sweep + doc-symbol check clean; doc index unchanged
+  (no headings moved). Docs-only - no test impact.

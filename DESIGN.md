@@ -212,7 +212,7 @@ fallback + hover-rim path only.
 - The drain is BUDGET-DRIVEN: `frame()` calls `update()` repeatedly while the
   stack is non-empty, no wait is active, and <10ms has elapsed - so a
   multi-event drain completes within a single frame instead of one event per
-  iteration (the old shape). This keeps web responsive (a 100-event drain
+  iteration. This keeps web responsive (a 100-event drain
   would otherwise take 100 rAFs ≈ 1.6s) and improves native too (the window
   stays responsive during a big drain instead of blocking the main thread).
   Rendering is gated to a real-clock interval (vsync → monitor refresh rate,
@@ -362,8 +362,8 @@ fallback + hover-rim path only.
     WITHOUT pushing the player past the margin - a player at the level's
     left edge sheds most of the left void but keeps exactly 2 tiles of
     clearance. A pan offset suspends the margin on BOTH axes (the point of
-    panning is to look away from the player); it no longer clears on
-    player move (it is re-anchored - see the Camera pan bullet below) and
+    panning is to look away from the player); it persists across player
+    moves (re-anchored - see the Camera pan bullet below) and
     clears on screen/world transition + editor level-tab switch, so
     unpanned play always has the margin.
   - **Panel fallback**: when the panel-occupied remainder is narrower than
@@ -402,8 +402,8 @@ fallback + hover-rim path only.
   (`camera_pan` + `camera_pan_anchor` + `camera_pan_press`), off `GameState`
   - replay-safe by construction (like `tile_cursor` / the animation clock).
   Levels/hubs + the editor viewport. A deliberate pan PINS the view
-  (playtest feedback: the camera snapping back to player-centered on the
-  first move after a pan was a reported annoyance): when the player's tile
+  (a snap back to player-centered on the first move would defeat the
+  pan): when the player's tile
   changes, `frame()` RE-ANCHORS the pan by the player-centered camera's
   move delta (`applyCameraPanPersistence`, keyed on
   `view.cameraRecenterKey`) so the absolute camera position is held - the
@@ -693,10 +693,10 @@ thread services a fill every ~21ms against ~16.7ms frame gaps) with the
 inherent lead halved; 512/~10.7ms would chronically starve.
 
 **Hidden tabs pause audio cleanly** (`installVisibilityAudioPause`,
-web.zig - playtest feedback): rAF stops entirely for a hidden tab, so
+web.zig): rAF stops entirely for a hidden tab, so
 `frame()` - the only refill driver of the music stream - stops too, and
-the starving stream used to stutter (the reported "music cuts/glitches
-when the tab is not in focus"). A `visibilitychange` listener suspends
+the stream starves - the "music cuts/glitches when the tab is not in
+focus" symptom. A `visibilitychange` listener suspends
 the AudioContext on hidden and resumes it on visible: the mixer stops
 pulling (no starved-buffer stutter), the context clock freezes with it
 (so the watchdog's lead math sees no phantom banking on return - its
@@ -833,8 +833,7 @@ scrubbing is silent. The architecture mirrors `PendingWrite`:
   duplicates: an exact (base + layer) match earlier in the batch plays
   once (first occurrence wins) - the frame's batch is one perceptual
   moment, and the voice pool overlaps only ACROSS frames (its cadence
-  floor is the 40ms key-repeat interval; same-frame duplicates used to
-  sit beneath the old single-buffer restart semantics for free). The
+  floor is the 40ms key-repeat interval). The
   shipped case: a salvage region queues one item cue per occupied slot
   and drains inline in a single frame - N cues, one sound. Per-batch
   bookkeeping, not a cooldown - no time state, and a re-queue on any
@@ -1404,13 +1403,14 @@ combat-log UI rendering + replay-viewer UI still TODO)
   `replayTo`/`restoreTo` machinery (which forces each recorded event onto the
   stack in turn, discarding handler-pushed sub-events since those were
   themselves recorded - but VERIFIES them first via `verifyReplayStep`, see
-  Determinism & Tiebreaking; verification runs even cross-session now). `idle_points` are NOT serialized - step
+  Determinism & Tiebreaking; verification runs for every origin,
+  cross-session included). `idle_points` are NOT serialized - step
   boundaries are derived, not stored. The `runToIdle` +
   `reconstructFromEventLog` end-to-end test (main.zig) proves forward play ==
   replay.
 - Combat log = a filtered PROJECTION of `event_history` (derived on demand,
-  NOT stored on GameState - the old `CombatLogEntry`-on-`Level` scaffolding is
-  DELETED). The replay viewer steps over the SAME filter, so one whitelist
+  NOT stored on GameState - no stored-log state exists to keep in
+  sync). The replay viewer steps over the SAME filter, so one whitelist
   drives both the combat-log UI and replay stepping. The tier split is DECIDED:
   coarse (one entry per move / skill use / death) + fine (each consequence:
   attack / stun / knockback / retreat / heal / create_effect / end_effect /
@@ -1479,20 +1479,18 @@ that true (`src/session_log_bundle.zig`):
 
 ## Determinism & Tiebreaking
 
-- Replay no longer papers over nondeterminism: the natural-stack replay
+- Replay never papers over nondeterminism: the natural-stack replay
   loops (`replayTo` / `replayToWithIdleTracking`) let `processEvent`'s
   pop/push machinery run and verify each stack-top event against the
-  recording (see Replay VERIFICATION below). A handler that pushes a
-  different child than the original session did now panics instead of the
-  state silently staying correct via force-fed recorded events. The old
-  "replay is robust to nondeterminism" property is deliberately replaced by
-  strict validation - the whole point. Determinism still matters for live
-  behavior regardless, so make ordering explicit.
+  recording (see Replay VERIFICATION below) - a handler that pushes a
+  different child than the original session did panics; no force-fed
+  recording ever papers over the divergence. Determinism still matters
+  for live behavior regardless, so make ordering explicit.
 - **Replay VERIFICATION.** The replay loops (`replayTo` /
   `replayToWithIdleTracking`; `restoreTo`'s slow path delegates to
   `replayTo`) use the **natural stack** to drive replay + verification.
-  Instead of force-feeding each recorded event and discarding handler
-  outputs (the old model), `processEvent`'s pop/push machinery runs
+  Rather than force-feeding each recorded event and discarding handler
+  outputs, `processEvent`'s pop/push machinery runs
   naturally: before each dispatch, the stack top is the event that should
   run next, and `verifyReplayMatch` confirms it equals
   `history[current_event_index]`. Handler-pushed children interleave with
@@ -1513,22 +1511,19 @@ that true (`src/session_log_bundle.zig`):
   file; see Logging & Replay → Session-log bundle. The revalidate path
   replays against the mission's current files BY DESIGN, hash-gated - a
   mismatch there is a benign answer via checking mode, below.)
-  **Semantic shift:** replay is now
-  strict-verification, not robust-rebuild - a nondeterministic handler
-  panics instead of the state silently staying correct via the recording.
-  This is the point of validation. Idle-point derivation in
-  `replayToWithIdleTracking` simplified: the real `event_stack.len` replaces
-  the old virtual-depth bookkeeping (idle = stack empties). This is also the
+  Idle-point derivation in `replayToWithIdleTracking` is the real
+  `event_stack.len` (idle = stack empties). This is also the
   primitive the Online Services TODO wants for server-side replay validation
   (leaderboard anti-cheat).
 - **Mid-drain seeding: anytime input recorded inside a cascade.** Live play
   can fire an anytime action while a cascade is PAUSED on its wait (the
-  enemy turn's ticking frames are input-active - the author opened the
-  inventory mid-enemy-turn, and the recording interleaved the toggle
-  BETWEEN the cascade's remaining children). The natural-stack model's
-  "top-level player events land only at drained points" was a gap: the
-  replay hit the toggle's recorded position with the cascade's next child
-  on the stack and rejected. The loops now mirror the live shape: when the
+  enemy turn's ticking frames are input-active - a player can open the
+  inventory mid-enemy-turn, and the recording interleaves the toggle
+  BETWEEN the cascade's remaining children). The naive rule
+  "top-level player events land only at drained points" is therefore
+  false: the replay would hit the toggle's recorded position with the
+  cascade's next child on the stack and reject a legal recording. The
+  loops mirror the live shape: when the
   stack is mid-drain and the recorded event is a player action, it is
   seeded ON TOP of the stack (LIFO - exactly where live pushed it), runs
   through the same legality gates as a drained seed, and the cascade's
@@ -1620,20 +1615,19 @@ that true (`src/session_log_bundle.zig`):
     resolves them to the really-closer node (a same-row chase walks the
     row; a 45° chase walks the diagonal). The heuristic itself is Chebyshev
     (`chebyshevHeuristic`) - the EXACT remaining cost on open ground, so
-    it never overestimates; the old Manhattan heuristic overestimated
-    whenever the destination sat diagonally from a node and could pop the
+    it never overestimates; a Manhattan heuristic overestimates
+    whenever the destination sits diagonally from a node and can pop the
     goal via a longer route before the optimal route's nodes were ever
-    expanded (reproduced by fuzzing against a reference BFS - pinned by
-    the admissibility test in functions.zig).
+    expanded (pinned by the admissibility test in functions.zig).
   - **AI movement destination ties** (`functions.straighterTileBefore`):
     when the primary metric (cluster score / Chebyshev distance) ties, the
     STRAIGHTER line to the mover's nearest hostile wins - first by
     perpendicular offset from the mover→hostile line (a same-row chase
     stays on its row; a 45° chase walks the diagonal), then squared
     euclidean distance to the hostile, then the `(x, y)` tile convention.
-    The old `(x, y)`-only tiebreak habitually stepped a row up on same-row
-    chases (the observed bug - a cluster-seeker scoring the row tile and
-    the row-above tile equally always picked the lower `y`). Applies at
+    An `(x, y)`-only tiebreak steps a row up on same-row
+    chases (a cluster-seeker scoring the row tile and
+    the row-above tile equally always picks the lower `y`). Applies at
     all three movement-selection sites: both `ai_movement` destinations
     and the approach-mode reachable-tile fallback (level.zig).
   - **AoE multi-target execution: the spiral** (`skill_helpers.spiralTilesInRadius`,
@@ -1739,15 +1733,14 @@ that true (`src/session_log_bundle.zig`):
   `applyAction` + the consumption site - the action-layer SOUND is automatic
   (the fired-actions choke point covers every non-excluded action; only an
   OUTCOME-gated sound needs a consumption-site queue). The dispatch itself
-  is NO LONGER a
+  is not a
   site: the one dispatch pass (see Dispatch convergence below) fires every
-  binding automatically - the old per-action `checkAction` line is gone,
-  and with it the ctrl+S missing-dispatch-line bug class. The backend's
-  key table is NO LONGER a site either: `key_mappings` in
+  binding automatically - there are no per-action dispatch lines to
+  forget. The backend's key table is not a site either: `key_mappings` in
   src/raylib/input_poll.zig maps the FULL W3C id set (every key raylib can
   report), so any binding name reaches `translateInput` with no backend
-  edit. Historical instance of a site being forgotten: ctrl+A select-all
-  (missing backend entry). The startup warning for bindings naming inputs
+  edit. Forgotten-site instance on record: ctrl+A select-all (missing
+  backend entry). The startup warning for bindings naming inputs
   no backend mapping can produce is still TODO (see TODO →
   New-keybind pipeline friction).
 - **Dispatch convergence - one pass, one seam.** `translateInput`'s action
@@ -1759,9 +1752,8 @@ that true (`src/session_log_bundle.zig`):
   fired keybinds, and console `action` commands, so a binding and its
   button land on the exact same fields and EVERY action is uniformly
   keybindable (the keybinds tab's action picker lists the whole enum; the
-  derived-context gate keeps each action to its screens - menu commands
-  included, which the old per-action dispatch lines never checked, so a
-  binding on `new_game` was silently dead until the convergence).
+  derived-context gate keeps each action to its screens, menu commands
+  included - no action is silently unbindable).
   Iterating the bindings, not the actions, keeps the pass O(bindings) -
   actions with no binding are never touched - and the context gate reads
   a comptime-materialized table (`action_binding_contexts_lut` in
@@ -2020,13 +2012,13 @@ topmost:
    are not stack members (side-by-side layout, not z-order), so the
    stack rung does not see them; this rung closes the RIGHTMOST open
    panel (open order = display order, so rightmost = most recently
-   opened - "from the right" as the playtest report phrased it), one
+   opened - "from the right"), one
    panel per press, via that panel's own recorded
    `player_toggle_ui_surface` (the same event its I/G/S shortcut
    pushes; the entity-inspect arm also drops the panel's target).
-   Playtest feedback: Escape used to open the options menu ON TOP of
-   open panels - reported as a pain point. The shortcut keys remain the
-   direct close path; Escape is the walk-down.
+   The shortcut keys remain the direct close path; Escape is the
+   walk-down (opening the menu ON TOP of open panels would strand
+   the panels behind the modal).
 
 The walk closes the first open rung; every rung empty opens the options
 menu on ANY screen (the main-menu variant carries its own entries - see
@@ -2037,12 +2029,10 @@ button (every screen) and its default KeyO binding carry
 `Action.toggle_options_menu`, an anytime-routed DIRECT toggle: it pushes
 the same `player_toggle_ui_surface` the chain's final rung pushes,
 opening the menu ON TOP of open overlays/panels (slot order is z-order)
-and toggling it closed while open - never walking the chain. (The button
-previously carried `.escape` itself, so clicking it over an open panel
-merely closed the panel - backwards for an opener. The name is a
-reclamation: `toggle_options_menu` was escape's own ORIGINAL name,
-renamed away long before this landed, so no log or settings file from a
-current install ever carried it.) Escape and the toggle are
+and toggling it closed while open - never walking the chain: an opener
+must open unconditionally, not close the top panel first. (The name is
+migration-free - no log or settings file from any install ever carried
+it.) Escape and the toggle are
 complementary: Escape dismisses everything on the way down and opens the
 menu only when nothing is left to close; the toggle opens
 unconditionally. The same open_->toggle_ naming sweep made the surface
@@ -2061,10 +2051,7 @@ overlay-over-panels test pins the rung order), so a new surface or panel
 gets its Escape coverage the moment it is added. This is the
 machine-walked-truth rule (AGENTS → Build & Test) applied to the chain:
 the census pins the view side, the derived walks pin the escape side,
-and the z-order agreement can no longer drift silently. (The earlier
-shape - a comptime-pinned `escape_excluded_surfaces` list mirroring the
-`MiddlePanelId` set - died with the exclusion itself when playtesting
-asked for the panels to join the chain.)
+and the z-order agreement cannot drift silently.
 
 The error popup is more-modal still but never reaches the chain: the
 `pending_error` gate at the top of `handleAnytimeInput` consumes
@@ -2482,12 +2469,8 @@ line height, so text placement is identical at every offset. Messages are
 joined with `\n` (one warning per line); `wrapRow` treats `\n` as a HARD
 line break and never emits it inside a span - raylib's `DrawTextEx` also
 breaks on `\n`, but with its own line advance + x reset the layout never
-reserved space for, which made overlapping lines before the fix (see
-DONE.md). (The popup was
-originally built with a pixel offset that predated every other scroller in
-the game: the wheel sign was flipped, the window was drawn at its
-unscrolled y, and the input step unit (a hardcoded 56px) didn't match the
-view's `lineHeight` - see DONE.md.)
+reserved space for (overlapping lines - see
+DONE.md).
 
 ### Toast surface (transient notifications)
 
@@ -2502,9 +2485,8 @@ fire-and-forget, and unifying them would graft acknowledgment
 semantics onto a surface that must never block. Its reason for
 existing is the "success is silent" class: a successful import
 re-boot, a completed export download, a campaign save or validate -
-flows that previously completed with no visible change, so a real
-failure was indistinguishable from success (found when the OS-zip
-import bug shipped silently BEHIND a successful re-boot).
+flows that complete with no visible change, where without a toast a
+real failure is indistinguishable from success.
 
 - **State** is the popup's shape on the same home:
   `SessionState.active_toast: ?Toast` (off the undoable GameState, so
@@ -2697,9 +2679,9 @@ site - native.zig + the dev report tools ride the same fn, so the default
 cannot drift between them; env acquisition stays at the libc-linked
 callers, keeping the module pure/headless-testable):
 - **Linux**: `$XDG_DATA_HOME/taplop`, defaulting to `~/.local/share/taplop/`
-  - the XDG base-directory spec. An earlier design deliberately used a
-  `$HOME` dotfile for player-discoverability over convention; SETTLED the
-  other way (the author's call): experienced Linux players expect XDG and
+  - the XDG base-directory spec. A `$HOME` dotfile was considered for
+  player-discoverability over convention; the convention wins:
+  experienced Linux players expect XDG and
   redirect it via `$XDG_DATA_HOME`, and `%appdata`-style conventions beat
   dotfiles for the audience that cares. The spec's degenerate-value rule
   is honored (empty or relative `$XDG_DATA_HOME` means unset).
@@ -2769,8 +2751,8 @@ session end. Within the session everything works unchanged from native:
 autosave, debounced settings writes, timestamped backups, mission saves,
 crash dumps - the whole persistent-dir machinery. Nothing touches ANY
 database at all - not even to delete one. Because the mount is synchronous
-MEMFS, the old two-phase boot gate is deleted - main() runs the full session
-setup inline (history in DONE.md).
+MEMFS, main() runs the full session setup inline - no two-phase boot
+gate (history in DONE.md).
 - **Import Game** (main menu, web only): a file picker uploads a full
 game-folder zip (`taplop.zip`), OVERLAID onto the persistent dir: same-path
 files are overwritten by the zip (restore wins), files the zip doesn't
@@ -3004,7 +2986,7 @@ player can drop a file at `<persistent-dir>/<shipped-path>` to shadow shipped
 content, or add new paths (e.g.
 `~/.local/share/taplop/assets/weapons/my_new_sword.png` on Linux)
 for new sprites/campaigns. Audio shadows may be `.wav` or `.ogg` (see
-Audio → File formats). For CAMPAIGN content this seam is now the DESIGNED
+Audio → File formats). For CAMPAIGN content this seam has a DESIGNED
 override mechanism - the hand-placed `data/campaigns/<name>/` mirror
 (see Campaigns & the Campaign Editor → Uuid→dir resolution): the game
 never creates one (writeFile's mirror gate), its owner can keep editing
@@ -3043,9 +3025,9 @@ owned strings + slice - so re-overlay doesn't leak the old names.
 production (settings live for the session).
 
 `loadConfigWithFallback` still leaks the raw config bytes + parsed sections
-for process lifetime (it's generic over `T`, can't selectively free). After
-the ownership fix the `Settings` it returns no longer references those bytes -
-they're unreferenced garbage that stays leaked (fine, process lifetime).
+for process lifetime (it's generic over `T`, can't selectively free); the
+`Settings` it returns does not reference those bytes - unreferenced
+garbage that stays leaked (fine, process lifetime).
 `loadHub` + `loadCampaign` are self-owned as well (the campaign-editor
 slice 1 rider): every returned field is duped into the passed allocator and
 freed by `freeHub`/`freeCampaign` (tests only; production allocates into the
@@ -3115,8 +3097,8 @@ parameter - ONE list per format, and it is both the grammar (which lines
 open sections) and the validation (which sections are legal): the same
 set by construction, so they cannot drift. There is no global header
 whitelist. A header-shaped line (uppercase-initial, after a blank line)
-that isn't in the list errors (UnknownSectionHeader) naming the line -
-never the old silent misparse into the previous section with misleading
+that isn't in the list errors (UnknownSectionHeader) naming the line,
+never a silent misparse into the previous section with misleading
 unknown-key warnings. Inside a Layout, header-shaped lines are always
 row content. `#`-comment lines are skipped; any other non-conforming
 line outside a Layout (not key-value, not a header) errors too.
@@ -3916,9 +3898,9 @@ no rename in v1"): rename is free, for all three content kinds.
   campaign.txt's Missions section, NOT here: a marker is the playable
   materialization of an edge, and an edge with no marker is
   representable + rendered, just not startable (a validation finding,
-  never a save blocker - see The map surface). Runtime consumers that
-  used to read an exit's destination/direction resolve through the
-  campaign's edge table by mission_uuid instead. The `NPCs` section
+  never a save blocker - see The map surface). Runtime consumers resolve
+  an exit's destination/direction through the
+  campaign's edge table by mission_uuid. The `NPCs` section
   becomes `character_code` + `npc_type`. Hubs bundle their own custom
   decoration art - `hubs/<hub>/` gains the art folder, custom stems
   content-addressed as `custom/campaigns/<campaign>/hubs/<hub>/<stem>`
@@ -4876,8 +4858,8 @@ at pickup, so all of it is part of the measured rate. Consequences:
   the ground and silently depresses the measured rate - absorbed into
   the measurement, but a content lever to know about.
 - R and the anchor mission counts are DESIGN-TIME constants: the
-  cost-curve pricing no longer consumes them (the retired wealth-gap
-  model did), so they left `data/upgrade_model.txt` - the audit script
+  cost-curve pricing does not consume them, so they stay out of
+  `data/upgrade_model.txt` - the audit script
   (below) carries them as its income reference.
 - Knowledge's real sources are amulets/staves/idols plus enemy utility
   tomes - the uniform-0.6 knowledge assumption is softened by the tome
@@ -4895,10 +4877,10 @@ at pickup, so all of it is part of the measured rate. Consequences:
   (every mission, every boss, spends everything) completes it exactly
   fully maxed with empty wallets. Skipped bosses and optional missions
   are slack in both directions.
-- The anchors are TUNING TARGETS for the per-stat multipliers, no longer
-  a formula's built-in consequence (the retired frontier priced rungs by
-  WHEN the on-pace player crossed them; the curve prices by position
-  alone). The audit script reports how far the shipped curve +
+- The anchors are TUNING TARGETS for the per-stat multipliers, not
+  a formula's built-in consequence (a frontier model would price
+  rungs by WHEN the on-pace player crosses them; the curve prices by
+  position alone). The audit script reports how far the shipped curve +
   multipliers land from them.
 
 ### The cost ladder (one curve, sliced per capacity)
@@ -4943,13 +4925,12 @@ Worked example (the shipped curve, unmultiplied):
   retired model's α role, the wallet-balance dial. Shipped at 1000
   (the shared curve unmultiplied) pending playtest; the audit script
   re-solves them toward the anchors.
-- **The salvage split** is unchanged: a rung's total splits across the
+- **The salvage split**: a rung's total splits across the
   item kind's materials in the salvage ratio - upgrading a sword is
   metal-heavy, a staff knowledge+wood, boots cloth+leather - mirroring
   what salvaging that item yields. Integer rounding: floor each
   material's share, distribute the difference by largest fractional
-  remainder, ties broken by material order (deterministic). The retired
-  ×K wallet-count factor died with the wealth-gap model - a rung's
+  remainder, ties broken by material order (deterministic). A rung's
   cost is the curve slice, not wallets × wealth share.
 - **Ladders are keyed by stat, shared across item kinds** - health_bonus
   prices identically on coat/gloves/pants/boots; weapon_damage prices
@@ -4968,7 +4949,7 @@ Worked example (the shipped curve, unmultiplied):
 
 ### The audit (demand vs income - the tuning surface)
 
-The pricing formula no longer references income, so the anchors are
+The pricing formula does not reference income, so the anchors are
 reached by TUNING, not derivation: the audit script (the
 sound_report.sh pattern) derives the full per-wallet demand curve from
 the curve prices + salvage splits + the drop schedule, diffs it against
@@ -5633,8 +5614,8 @@ the game cheating):
   `start_mission` replaces it). Every path that leaves a level/hub MUST route
   through them, or entity changes (gear/inventory picked up in the world) are
   lost. Reverse direction (`build_player_from_data`) is pushed by `start_level`/
-  `start_hub` after loading. (Note: `end_hub` used to be a no-op; the hub
-  mission-exit path now pushes it before `start_mission`.)
+  `start_hub` after loading. (The hub mission-exit path pushes `end_hub`
+before `start_mission`.)
 - Gear operations use the `GearSlot` enum (types.zig). `equip_item` no-ops on
   type mismatch; `unequip_item` moves into an empty inventory slot, swaps on a
   matching filled slot, and no-ops on mismatch
@@ -5766,9 +5747,9 @@ order fails the build:
    credits, tips, settings screen, editor browser, world map, full
    combat log, and the mission announcements (fail, complete) -
    whichever order they were opened in. The announcements are ORDINARY
-   stack members (playtest feedback: the tips overlay had to be able to
-   sit over the mission complete / defeat screens, which the old
-   fixed-above-the-stack order made impossible); they land on top at
+   stack members (the tips overlay must be able to sit over the mission
+   complete / defeat screens - a fixed-above-the-stack order forbids
+   exactly that); they land on top at
    the moment they appear, and anything opened after draws above them.
 4. Error popup (the most-modal surface)
 5. Global top bar (options/undo/redo/tips `?` - clickable above every
@@ -7071,12 +7052,12 @@ screen (expanded groups keep the hovering strip), and every editor `+`
 `ui/panel` cell; BOTH are wired (palette add-new from the shipped
 palette defaults, add-level from the `data/default_level.txt` template),
 and the level tabs carry their × delete buttons (see the tabs bullet
-above). Enemy-tool clicks landed (see Placement tools above):
+above). Enemy-tool clicks (see Placement tools above):
 `player_place_editor_entity` + the `editor_place_entity` /
 `editor_delete_item_placement` / `editor_set_entity_placement_type`
-handler arms, and `handleIdleInput`'s editor arm is now a tool switch (tile
-paint + enemy placement wired). Decoration-tool clicks + the footprint
-region-outline preview landed too (`player_place_editor_decoration` +
+handler arms, and `handleIdleInput`'s editor arm is a tool switch (tile
+paint + enemy placement). Decoration-tool clicks + the footprint
+region-outline preview ride the same shape (`player_place_editor_decoration` +
 `editor_place_decoration` / `editor_delete_entity_placement` arms, the
 `region_edge` overlay type, `loaders.decorationFootprintWorldTiles` as the
 single source of the anchor-translation formula). Ground-item-tool clicks
@@ -7790,8 +7771,8 @@ reset they need.
 recoverable-error popup is environmental, not player action (see Error
 Handling). The mission overlays ARE stack members (UiSurfaceId
 mission_complete / mission_fail - slots in `open_overlays`, z-order +
-Escape like every overlay; playtest feedback: tips must be able to sit
-over the announcements), but their slots are written by the
+Escape like every overlay - tips must be able to sit over the
+announcements), but their slots are written by the
 completion/death cascades, not by player toggles, and they are EXEMPT
 from the pause gate (`anyOverlayOpen` skips them - the triggers fire
 inside handlers, the stuck-drain rule). Their undoable triggers stay on
@@ -8077,9 +8058,7 @@ by `view()`/`computeCamera`; `render_fps_cap` by
 there takes effect next frame with no apply step. Audio + vsync need an
 explicit apply. **Audio applies per frame with NO diff machinery**: the
 backend's `updateMusic` scales every music layer by the current settings
-each frame and `playSounds` reads the sfx volume per play (the old
-snapshot + diff approach was removed when layered music landed - see
-Audio). Input
+each frame and `playSounds` reads the sfx volume per play. Input
 handlers just mutate `history.settings` + `markWriteDirty`. **Render
 resolution live-applies the same way** (`last_applied_render_resolution`
 snapshot → `backend.applyRenderResolution`, which recreates the render
