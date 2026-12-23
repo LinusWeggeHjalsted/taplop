@@ -177,8 +177,7 @@ editor).
 cleans `crashes/` before and after a passing run so a panicking test's crash
 dump doesn't pollute the tree.
 
-**Sweep scripts and repeated test churn** (lessons from the Tier A skills
-session + the ButtonPayload migration):
+**Sweep scripts and repeated test churn**:
 - **Dry-run one-shot sweep scripts against ONE file and inspect its full
   diff before running them across the tree.** Asserted replacements catch
   VALUE errors, but nothing catches SHAPE errors - the ai_options migration
@@ -223,8 +222,7 @@ session + the ButtonPayload migration):
 - **`zig fmt --check` is the formatting commit checkpoint.** Run it before
   committing (the fix is one command: `zig fmt <file>`); `scripts/test.sh`
   surfaces findings as a non-fatal advisory, same posture as the dash
-  sweep. Adopted at the Post-Review hygiene session (10 files had diverged
-  by then - see DONE.md, "fmt gate adopted"). The formatter occasionally
+  sweep. The formatter occasionally
   produces judgment-call output (its multiline-literal table alignment);
   the escape hatch is restructuring the line (e.g. one element per line),
   not skipping the gate.
@@ -275,8 +273,8 @@ session + the ButtonPayload migration):
   gameLoop as native (route B). `zig build web` produces zig-out/web/taplop.html;
   `zig build emrun` serves + opens it. `scripts/web.sh` wraps both with
   emsdk-noise filtering (like `scripts/test.sh` does for tests) - prefer it
-  over the raw commands. The old `wasm32-freestanding` + JS-renderer target
-  was removed - do not reintroduce it.
+  over the raw commands. The `wasm32-freestanding` + JS-renderer target
+  was deliberately removed - do not reintroduce it.
 - GitHub Pages deploy: the serving source is the `gh-pages` orphan branch -
   `scripts/pages.sh` (clean-tree + stamp gated, the release.sh pattern)
   builds the release artifact, renames the html to `index.html` (Pages
@@ -317,9 +315,8 @@ session + the ButtonPayload migration):
   build.zig.zon declares the same package so the exe's link step gets the
   framework search paths raylib's own module doesn't propagate - see
   DONE.md, mac port). The build also links the OpenGL framework
-  explicitly (the dev diag's glGetString needs it - an earlier
-  upload-fix's glFinish was also cited here but that fix was falsified
-  and reverted; raylib itself goes through its glad loader).
+  explicitly (the dev diag's glGetString needs it; raylib itself goes
+  through its glad loader).
   Produces `zig-out/bin/taplop` PLUS the double-clickable
   `zig-out/taplop.app/` bundle (minimal Info.plist, no icon yet, unsigned -
   a browser-downloaded copy needs `xattr -cr taplop.app` once; codesigning
@@ -1019,7 +1016,7 @@ code via `@import("build_info").dev_mode` (comptime-constant per build,
 - `src/ui/screens.zig` - error popup, top bar, mission complete/fail
 - `src/ui/options_menu.zig` + `src/ui/main_menu.zig` - the options-menu
   overlay + the title screen (one surface per file, the siblings'
-  granularity - the old six-surface menus.zig was split)
+  granularity - the split of the six-surface menus.zig)
 - `src/ui/browsers.zig` - the load-save browser, the editor browser
   (mission list tab), + the campaign browser (the world map's picker):
   one row/scrollback machinery (the generic `buildListBrowserContent` +
