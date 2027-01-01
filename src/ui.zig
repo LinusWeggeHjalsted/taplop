@@ -168,6 +168,7 @@ pub const scrollbar_gap = ui_element.scrollbar_gap;
 pub const scrollbar_width = ui_element.scrollbar_width;
 pub const emitMaterialIcons = ui_emit.emitMaterialIcons;
 pub const itemIconSpriteId = ui_emit.itemIconSpriteId;
+pub const itemIconSpriteIdFromIdentity = ui_emit.itemIconSpriteIdFromIdentity;
 pub const effectIconSpriteId = ui_emit.effectIconSpriteId;
 pub const editor_entity_frame_width = ui_editor_shell.editor_entity_frame_width;
 pub const editor_entity_frame_height = ui_editor_shell.editor_entity_frame_height;

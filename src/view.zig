@@ -2361,6 +2361,9 @@ fn buildWorldOverlays(
             // AnimKind (the level guard above already returns early outside
             // a level, but the switch itself must name every variant).
             .material_number => {},
+            // Item icons are UI-anchored too (the bottom bar's inventory
+            // button) - they render in the post-bottom-bar pass.
+            .item_icon => {},
         }
     }
 

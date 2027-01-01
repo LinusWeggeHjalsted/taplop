@@ -5192,6 +5192,27 @@ pub const AnimKind = union(enum) {
         /// Signed change: positive = gained, negative = spent.
         delta: i32,
     },
+    /// Float an item's inventory icon up from the bottom bar's inventory
+    /// button, one full slot of rise with ease-out, no fade (the number
+    /// family's convention). One anim per item the PLAYER actually picked
+    /// up - leftovers that didn't fit animate nothing, and a non-player
+    /// pickup goes to that entity's inventory. Carries the item's IDENTITY
+    /// (union tag + weapon type - weapons are the only variant with
+    /// per-instance icons), the skill_icon convention: anims carry the
+    /// enum, the view resolves the sprite via the ONE mapping
+    /// (`emit.itemIconSpriteIdFromIdentity`), so the mapping stays
+    /// UI-owned and handlers import no ui. ALL item-icon anims share the
+    /// single inventory-button anchor, so they stagger on ONE queue
+    /// (0.125s) rather than per target. UI-anchored like the material
+    /// number, but needing no purge: the bottom bar is always visible
+    /// in-level. Triggered by the pickup_items handler, gated !replaying
+    /// + player-only. See DESIGN → Animation.
+    item_icon: struct {
+        item_tag: std.meta.Tag(Item),
+        /// Meaningful only when `item_tag == .weapon` (the other variants
+        /// have one icon each); carries the default otherwise.
+        weapon_type: WeaponType,
+    },
 };
 
 /// A pending one-shot anim pushed by an event handler (gated `!replaying`,

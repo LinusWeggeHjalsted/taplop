@@ -873,9 +873,12 @@ pub fn emitItemStatLabels(
 /// UI Framework). All item icons live under `assets/items/` at 128×128
 /// (ported from the Unity `Resources/Items/` sprites at native size). See
 /// DESIGN → UI Framework.
-pub fn itemIconSpriteId(item: types.Item) []const u8 {
-    return switch (item) {
-        .weapon => |weapon| switch (weapon.weapon_type) {
+pub fn itemIconSpriteIdFromIdentity(
+    item_tag: std.meta.Tag(types.Item),
+    weapon_type: types.WeaponType,
+) []const u8 {
+    return switch (item_tag) {
+        .weapon => switch (weapon_type) {
             .sword => "items/sword",
             .shield => "items/shield",
             .spear => "items/spear",
@@ -890,6 +893,13 @@ pub fn itemIconSpriteId(item: types.Item) []const u8 {
         .boots => "items/boots",
         .skill_tome => "items/skill_tome",
     };
+}
+
+pub fn itemIconSpriteId(item: types.Item) []const u8 {
+    return itemIconSpriteIdFromIdentity(
+        std.meta.activeTag(item),
+        if (item == .weapon) item.weapon.weapon_type else .sword,
+    );
 }
 
 /// The sprite id for an active-effect icon in the UI (bottom-bar effects

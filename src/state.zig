@@ -553,6 +553,12 @@ pub const SessionState = struct {
     /// immediately). Off the undoable GameState → replay-safe. See DESIGN
     /// → Animation.
     last_material_number_start_by_kind: [types.material_kind_count]u64 = @splat(0),
+    /// The last item-icon anim's stamped start (the pickup anims' SINGLE
+    /// stagger queue - they all share the inventory-button anchor, so
+    /// unlike damage numbers (per entity) or material numbers (per kind)
+    /// there is no target dimension; one scalar). Read by
+    /// `stampPendingAnims`. See DESIGN → Animation.
+    last_item_icon_start: u64 = 0,
 
     /// The button currently under a press (the `Action` it carries), for the
     /// press-then-release click model: the action fires on release over the
@@ -815,6 +821,7 @@ pub const SessionState = struct {
         self.pending_anims.clearRetainingCapacity();
         self.last_number_start_by_entity.clearRetainingCapacity();
         self.last_material_number_start_by_kind = @splat(0);
+        self.last_item_icon_start = 0;
     }
 
     /// Stamp + activate the drained pending anims: `end_clock` from the
@@ -896,6 +903,18 @@ pub const SessionState = struct {
                     const last = self.last_material_number_start_by_kind[info.kind_index];
                     const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
                     self.last_material_number_start_by_kind[info.kind_index] = s;
+                    break :blk s;
+                },
+                .item_icon => blk: {
+                    // The pickup anims' single stagger queue: every
+                    // item-icon anim shares the inventory-button anchor,
+                    // so consecutive pickups in one drain space 0.125s
+                    // apart on one scalar (no target dimension).
+                    const stagger_gap: u64 = number_stagger_gap_microseconds;
+                    const earliest = self.animation_clock;
+                    const last = self.last_item_icon_start;
+                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
+                    self.last_item_icon_start = s;
                     break :blk s;
                 },
                 else => self.animation_clock,
@@ -5157,6 +5176,8 @@ test "stampPendingAnims: number anims stagger per entity and per material kind" 
         .{ .material_number = .{ .kind_index = 0, .delta = 3 } },
         .{ .material_number = .{ .kind_index = 0, .delta = -1 } },
         .{ .material_number = .{ .kind_index = 1, .delta = 2 } },
+        .{ .item_icon = .{ .item_tag = .weapon, .weapon_type = .sword } },
+        .{ .item_icon = .{ .item_tag = .amulet, .weapon_type = .sword } },
     }) |kind| {
         history.session.queueAnim(backing.allocator(), .{
             .event_index = 0,
@@ -5172,7 +5193,7 @@ test "stampPendingAnims: number anims stagger per entity and per material kind" 
     history.session.stampPendingAnims(backing.allocator(), true);
 
     const anims = history.session.active_anims.items;
-    try std.testing.expectEqual(@as(usize, 6), anims.len);
+    try std.testing.expectEqual(@as(usize, 8), anims.len);
     // Same-entity second hit + same-kind second number stagger 0.125s
     // past the first; the different entity/kind start at the clock.
     const clock: u64 = 1_000_000;
@@ -5182,6 +5203,11 @@ test "stampPendingAnims: number anims stagger per entity and per material kind" 
     try std.testing.expectEqual(clock, anims[3].start_clock);
     try std.testing.expectEqual(clock + number_stagger_gap_microseconds, anims[4].start_clock);
     try std.testing.expectEqual(clock, anims[5].start_clock);
+    // Item icons share ONE queue (the single inventory-button anchor - no
+    // target dimension), so consecutive pickups stagger regardless of
+    // item identity.
+    try std.testing.expectEqual(clock, anims[6].start_clock);
+    try std.testing.expectEqual(clock + number_stagger_gap_microseconds, anims[7].start_clock);
     // end_clock = start + duration for every anim.
     for (anims) |anim| {
         try std.testing.expectEqual(anim.start_clock + 500_000, anim.end_clock);
@@ -5207,9 +5233,18 @@ test "stampPendingAnims: closed inventory anchor purges material numbers, others
         .kind = .{ .damage_number = .{ .entity_index = 0, .value = 5, .direction = .{ .x = 1, .y = 0 } } },
         .duration_us = 500_000,
     });
+    // An item icon is NOT anchored to the closable inventory panel (the
+    // bottom bar is always visible in-level) - it survives the closed
+    // anchor like the damage number.
+    history.session.queueAnim(backing.allocator(), .{
+        .event_index = 0,
+        .kind = .{ .item_icon = .{ .item_tag = .coat, .weapon_type = .sword } },
+        .duration_us = 500_000,
+    });
     history.session.stampPendingAnims(backing.allocator(), false);
-    try std.testing.expectEqual(@as(usize, 1), history.session.active_anims.items.len);
+    try std.testing.expectEqual(@as(usize, 2), history.session.active_anims.items.len);
     try std.testing.expect(history.session.active_anims.items[0].kind == .damage_number);
+    try std.testing.expect(history.session.active_anims.items[1].kind == .item_icon);
 
     // Open anchor: a material anim activates - then the panel closes
     // mid-animation (the next stamp call) and the ACTIVE entry is purged
@@ -5220,10 +5255,13 @@ test "stampPendingAnims: closed inventory anchor purges material numbers, others
         .duration_us = 500_000,
     });
     history.session.stampPendingAnims(backing.allocator(), true);
-    try std.testing.expectEqual(@as(usize, 2), history.session.active_anims.items.len);
+    // damage + item_icon (both survive) + the new material number.
+    try std.testing.expectEqual(@as(usize, 3), history.session.active_anims.items.len);
     history.session.stampPendingAnims(backing.allocator(), false);
-    try std.testing.expectEqual(@as(usize, 1), history.session.active_anims.items.len);
+    // The material number is purged again; damage + item_icon remain.
+    try std.testing.expectEqual(@as(usize, 2), history.session.active_anims.items.len);
     try std.testing.expect(history.session.active_anims.items[0].kind == .damage_number);
+    try std.testing.expect(history.session.active_anims.items[1].kind == .item_icon);
 
     // The stagger bookkeeping resets with the purge, so a reopen + fresh
     // same-kind number starts immediately rather than inheriting the
