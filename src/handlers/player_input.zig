@@ -1851,17 +1851,14 @@ pub fn handlePlayerInputEvent(
             // onto the slot that already holds this skill is a no-op. The bar's
             // weapon skills (slots 1-3, derived from the equipped weapon) are
             // a separate, non-overlapping set in shipped content, so the
-            // search is over the utility slots only. See DESIGN → Architecture.
+            // search is over the utility slots only. See DESIGN → Architecture
+            // (findUtilitySkillSlot is the shared duplicate search).
             if (assign.slot_index >= utility_skill_count) return;
             const player = getPlayerEntity(current, 0);
-            var existing_slot: ?u32 = null;
-            for (player.equipped_utility_skills, 0..) |slot_skill, index| {
-                if (slot_skill) |skill| if (skill == assign.skill_id) {
-                    existing_slot = @intCast(index);
-                    break;
-                };
-            }
-            if (existing_slot) |source_index| {
+            if (utility_skills.findUtilitySkillSlot(
+                &player.equipped_utility_skills,
+                assign.skill_id,
+            )) |source_index| {
                 if (source_index == assign.slot_index) return; // already there
                 pushEvents(current, &.{.{ .player_event = .{ .swap_utility_skills = .{
                     .slot_a_index = assign.slot_index,

@@ -32,6 +32,22 @@ pub const utility_skill_ids: []const types.SkillId = build: {
     break :build ids;
 };
 
+/// The first bar slot already holding `skill_id`, if any - the duplicate
+/// search shared by every no-duplicate enforcement site: the live drag
+/// path + the editor commit (both convert the found duplicate into a
+/// swap), the load repairs (keep-first dedup: a match at a lower index
+/// than the slot under repair is an earlier occurrence to keep), and the
+/// editor picker's on-bar marking. Returns the lowest matching index.
+pub fn findUtilitySkillSlot(
+    slots: []const ?types.SkillId,
+    skill_id: types.SkillId,
+) ?u32 {
+    for (slots, 0..) |slot, index| {
+        if (slot) |slot_skill| if (slot_skill == skill_id) return @intCast(index);
+    }
+    return null;
+}
+
 test "utility-skill policy: weapon skills excluded, the rest eligible" {
     try std.testing.expect(!isUtilitySkill(.slice));
     try std.testing.expect(!isUtilitySkill(.spinblade));
@@ -44,4 +60,16 @@ test "utility-skill policy: weapon skills excluded, the rest eligible" {
     for (utility_skill_ids) |skill_id| {
         try std.testing.expect(isUtilitySkill(skill_id));
     }
+}
+
+test "findUtilitySkillSlot: lowest match wins, nulls skipped, absent is null" {
+    // The two-blink input is illegal bar state - deliberately so: the
+    // load dedup consumes exactly this shape (a later slot whose skill
+    // has an earlier occurrence), and lowest-index-wins is the contract.
+    const slots = [types.utility_skill_count]?types.SkillId{
+        null, .blink, null, .stone_form, .blink,
+    };
+    try std.testing.expectEqual(@as(?u32, 1), findUtilitySkillSlot(&slots, .blink));
+    try std.testing.expectEqual(@as(?u32, 3), findUtilitySkillSlot(&slots, .stone_form));
+    try std.testing.expectEqual(@as(?u32, null), findUtilitySkillSlot(&slots, .meditate));
 }
