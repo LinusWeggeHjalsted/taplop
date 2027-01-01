@@ -127,8 +127,12 @@ const official_decoration_sprites: []const OfficialDecorationSprite = build: {
 /// utility-eligible skill (the flat list from src/utility_skills.zig -
 /// weapon skills are never offered), 4-wide skill-button cells with the
 /// icon + name; the currently-assigned skill is highlighted; a close
-/// button top-right (the middle-panel convention). `target` names the
-/// slot being assigned.
+/// button top-right (the middle-panel convention). A skill already
+/// placed anywhere on the target's bar carries the on-bar wash (the
+/// cooldown-mirror overlay: the frame washed with the darkest theme
+/// color at 50% alpha) - still pickable, since the pick SWAPS it onto
+/// the target slot (the commit handler's conversion), never duplicates.
+/// `target` names the slot being assigned.
 pub fn buildEditorSkillPicker(
     elements: *UiElementList,
     allocator: std.mem.Allocator,
@@ -144,18 +148,23 @@ pub fn buildEditorSkillPicker(
         .entity_sprite, .decoration_sprite, .entity_layer, .decoration_layer, .decoration_footprint, .level_gradient, .hub_gradient => return,
     };
     var current: ?types.SkillId = null;
+    // The target template's whole bar, for the on-bar wash.
+    var bar: []const ?types.SkillId = &.{};
     if (slot_index < types.utility_skill_count) {
-        current = switch (editorInspectorTarget(editor)) {
-            .entity_type => |type_index| if (type_index < editor.entity_types.len)
-                editor.entity_types[type_index].template.equipped_utility_skills[slot_index]
-            else
-                null,
-            .player => editor.player_def.template.equipped_utility_skills[slot_index],
+        switch (editorInspectorTarget(editor)) {
+            .entity_type => |type_index| if (type_index < editor.entity_types.len) {
+                current = editor.entity_types[type_index].template.equipped_utility_skills[slot_index];
+                bar = &editor.entity_types[type_index].template.equipped_utility_skills;
+            },
+            .player => {
+                current = editor.player_def.template.equipped_utility_skills[slot_index];
+                bar = &editor.player_def.template.equipped_utility_skills;
+            },
             // No utility-skill row in the decoration or item content -
             // nothing to show as current (defensive; the picker never
             // opens on either).
-            .decoration_type, .item_type => null,
-        };
+            .decoration_type, .item_type => {},
+        }
     }
 
     // The FIXED picker overlay (the band between the sidebars) + a
@@ -241,6 +250,20 @@ pub fn buildEditorSkillPicker(
             skill_icon_color,
             active_theme.lightest,
         );
+        // The on-bar wash (the cooldown-mirror overlay from
+        // emitSkillButton): the frame washed darkest at 50% alpha, over
+        // the icon but passing input through to the button.
+        if (utility_skills.findUtilitySkillSlot(bar, skill_id) != null) {
+            try elements.append(allocator, .{ .image = .{
+                .sprite_id = "ui/skill_button",
+                .screen_position = cell_rect.position(),
+                .width = cell_rect.width,
+                .height = cell_rect.height,
+                .color = active_theme.darkest,
+                .alpha = 128,
+                .blocks_input = false,
+            } });
+        }
     }
 }
 
@@ -1436,8 +1459,9 @@ test "buildEditorSkillPicker: header + close + None + one cell per utility skill
     // Structural count, derived from the same list the picker iterates -
     // self-updates as skills land, while still catching double-emitted or
     // dropped cells: panel + header label + close + None (button + label)
-    // + N × (button + full-size icon) - real skills are icon-only.
-    try std.testing.expectEqual(@as(usize, 5 + 2 * utility_skills.utility_skill_ids.len), elements.items.len);
+    // + N × (button + full-size icon) - real skills are icon-only - plus
+    // ONE on-bar wash (blink, the fixture's single placed skill).
+    try std.testing.expectEqual(@as(usize, 5 + 2 * utility_skills.utility_skill_ids.len + 1), elements.items.len);
 
     var picker_buttons: usize = 0;
     var highlighted_skill: ?types.SkillId = null;
@@ -1464,6 +1488,19 @@ test "buildEditorSkillPicker: header + close + None + one cell per utility skill
     try std.testing.expect(!none_highlighted);
     try std.testing.expect(saw_blink_cell);
     try std.testing.expect(saw_header);
+    // The on-bar wash: exactly one (blink is the only placed skill), the
+    // cooldown-mirror treatment - frame sprite, darkest color, 50%
+    // alpha, input passes through to the button beneath.
+    var washes: usize = 0;
+    for (elements.items) |element| switch (element) {
+        .image => |image| if (std.mem.eql(u8, image.sprite_id, "ui/skill_button") and image.alpha == 128) {
+            washes += 1;
+            try std.testing.expectEqual(theme.darkest, image.color);
+            try std.testing.expect(!image.blocks_input);
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(@as(usize, 1), washes);
     // No weapon-skill payload anywhere.
     for (elements.items) |element| switch (element) {
         .button => |button| try std.testing.expect(button.payload == null or switch (button.payload.?) {
@@ -1503,6 +1540,14 @@ test "buildEditorSkillPicker: header + close + None + one cell per utility skill
             else => {},
         };
         try std.testing.expectEqual(types.SkillId.stone_form, player_highlighted.?);
+        var player_washes: usize = 0;
+        for (player_elements.items) |element| switch (element) {
+            .image => |image| if (std.mem.eql(u8, image.sprite_id, "ui/skill_button") and image.alpha == 128) {
+                player_washes += 1;
+            },
+            else => {},
+        };
+        try std.testing.expectEqual(@as(usize, 1), player_washes);
     }
 }
 
