@@ -5622,17 +5622,31 @@ before `start_mission`.)
 - `equipped_utility_skills` is `[utility_skill_count]?SkillId` (nullable slots).
   Save format keys each filled slot by number (`slot_4`..`slot_8`); empty slots
   are omitted and reload to null - never compact/reindex on load. The skill
-  bar never holds duplicate utility skills: the `player_assign_utility_skill`
-  handler searches `equipped_utility_skills` for the dragged skill and, if
-  found in another slot, pushes `swap_utility_skills` (target ↔ existing)
-  instead of `equip_utility_skill` (which would create a second copy); a drop
-  onto the slot that already holds the skill is a no-op. Weapon skills
-  (slots 1-3, derived from the equipped weapon) are a separate,
-  non-overlapping set in shipped content, so the search is over utility slots
-  only. Replay-safe by construction (the check reads GameState, which
-  reconstructs identically on replay). Save loading does NOT deduplicate - a
-  hand-edited / pre-rule save with duplicates is preserved as-is (the rule is
-  enforced at the drag path, the only way duplicates enter live). Dragging a
+  bar never holds duplicate utility skills - the duplicate search is
+  `findUtilitySkillSlot` (src/utility_skills.zig, the single source for bar
+  legality), and every authoring surface CONVERTS rather than duplicating:
+  the live drag path (`player_assign_utility_skill`) pushes
+  `swap_utility_skills` (target ↔ existing) instead of `equip_utility_skill`
+  (which would create a second copy), with a drop onto the slot that already
+  holds the skill a no-op; the editor commit (`editor_set_entity_utility_skill`
+  - entity templates AND the player loadout) performs the same swap in place,
+  one event = one undo step covering both slots. Weapon skills (slots 1-3,
+  derived from the equipped weapon) are a separate, non-overlapping set in
+  shipped content, so the search is over utility slots only. Replay-safe by
+  construction (the check reads GameState, which reconstructs identically on
+  replay). Load repairs are warn-and-repair, never reject: the bar loaders
+  (mission entity defs + the shared player-loadout parse behind player saves
+  and mission player.txt) clear later duplicates keep-first; UnlockedSkills
+  drops weapon skills (one surfacing in the skills panel would trap replay
+  validation the moment it is dragged onto the bar) and skips duplicate
+  entries; a player-save bar skill missing from UnlockedSkills is unequipped
+  (the live drag path only offers learned skills - mission player.txt carries
+  no learned list and the editor player knows every utility skill, so that
+  check is save-only). The general principle: the loaders are the THIRD
+  authoring surface, and every invariant the live/editor paths enforce needs
+  its matching load-side repair - the weapon-skill-on-bar rule followed it
+  from the start; the duplicate + learned rules initially didn't (found as
+  the editor picker setting the same skill on several slots). Dragging a
   skill OFF the bar (drop on empty space, a non-ref surface, or a cross-domain
   ref like an inventory slot) clears the source utility slot - see DESIGN →
   Architecture. A release back on the source slot is a no-op (no self-clear).
@@ -6398,7 +6412,12 @@ layout + a left inspector + a right metadata sidebar:
     the picker never offers them, the parser warns + drops them from
     slot_4..8 (entity definitions AND player saves), a weapon-skill
     TOME is dropped entirely, and the player equip path gates the same
-    way (src/utility_skills.zig is the single source). The picker is a
+    way (src/utility_skills.zig is the single source). The bar also never
+    holds DUPLICATES: a pick whose skill already sits on the bar swaps
+    it onto the target slot (the handler's conversion - the in-game drag
+    semantics), and the picker marks on-bar skills with the
+    cooldown-mirror wash (the frame washed darkest at 50% alpha over
+    the cell - still pickable, since the pick swaps). The picker is a
     DROPDOWN, not a modal: a panel in the fixed picker overlay band (None + one cell
     per eligible skill, flat enum order, the current pick highlighted,
     close button top-right) that blocks input only where it physically

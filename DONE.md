@@ -471,6 +471,7 @@ working rules).
 - [The blur audit, step 1 - the legality validators name their events](#the-blur-audit-step-1---the-legality-validators-name-their-events)
 - [The blur audit, step 2 - the other message surfaces come back honest; one discarded-identity fix](#the-blur-audit-step-2---the-other-message-surfaces-come-back-honest-one-discarded-identity-fix)
 - [DESIGN sediment sweep - the layering prose restated as settled design](#design-sediment-sweep---the-layering-prose-restated-as-settled-design)
+- [Utility-bar illegal-state repairs - the duplicate-skill class](#utility-bar-illegal-state-repairs---the-duplicate-skill-class)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26614,3 +26615,56 @@ old X is deleted", "died with", "was a gap", origin attributions
   history).
 - Gates: dash sweep + doc-symbol check clean; doc index unchanged
   (no headings moved). Docs-only - no test impact.
+
+## Utility-bar illegal-state repairs - the duplicate-skill class
+
+The bar's no-duplicate invariant was enforced ONLY at the live drag
+path (swap conversion); the mission editor's picker could set the same
+utility skill on several slots (entity templates AND the player
+loadout), and hand-edited files (mission entities / player saves)
+loaded duplicates silently. The audit that followed found three more
+load-side gaps in the same domain, all now repaired.
+
+- **One helper, four consumers**: `findUtilitySkillSlot`
+  (utility_skills.zig - already the single source for bar legality)
+  powers the live drag swap conversion (refactored onto it, behavior
+  unchanged), the editor commit's swap conversion, the loaders'
+  keep-first dedup, and the picker's on-bar marking.
+- **Editor commit** (`editor_set_entity_utility_skill`): a found
+  duplicate SWAPS onto the target slot (the in-game drag semantics)
+  instead of duplicating - one event, one undo step covering both
+  slots; a re-set of the slot's own skill is a no-op. One event family
+  covers entity templates + the player loadout (the player wrapper
+  forwards verbatim).
+- **Load repairs, warn-and-repair** (never reject): bar duplicates
+  keep-first (both loaders - mission entity defs + the shared
+  player-loadout parse behind player saves and mission player.txt);
+  UnlockedSkills drops weapon skills (one surfacing in the skills
+  panel would trap replay validation the moment it is dragged onto
+  the bar - the equip machinery + validation reject the assign, so
+  the junk entry converted into a replay trap through ordinary play)
+  and skips duplicate entries; a player-save bar skill missing from
+  UnlockedSkills is unequipped (the live drag path only offers
+  learned skills - save-only, since mission player.txt carries no
+  learned list and the editor player knows every utility skill).
+  `importEditorPlayer` needed no change (it copies a save that
+  loadPlayerSave already repairs).
+- **Picker marking**: cells whose skill already sits on the target's
+  bar carry the cooldown-mirror wash (the frame washed with the
+  darkest theme color at 50% alpha - emitSkillButton's cooldown
+  treatment) - still pickable, since the pick swaps. The current
+  slot's own cell is washed too (it IS on the bar); the highlight
+  still marks the active pick.
+- **The principle** (now in DESIGN → Architecture): the loaders are
+  the THIRD authoring surface - every invariant the live/editor paths
+  enforce needs its matching load-side repair. The
+  weapon-skill-on-bar rule followed it from the start; the duplicate +
+  learned rules didn't. That asymmetry is the audit method: walk a
+  policy file's charter against all its consumers.
+- Tests: 1187 pass (+6: the helper pair, the editor swap conversion
+  incl. the player target + one-undo-both-slots, the three load
+  repairs with warning assertions, the picker wash structure). Three
+  existing fixtures authored now-illegal content (a weapon skill in
+  UnlockedSkills, a bar skill without a learned entry) - fixtures made
+  legal, test intent unchanged; the mid-run failures were the repairs
+  biting on real fixtures.

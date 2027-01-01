@@ -2,10 +2,15 @@
 //! the utility bar: anything but weapon skills (spells, cantrips,
 //! enchantments, curses). Weapon skills belong to the equipped weapon's
 //! three slots, never the bar. Read by the parsers (a weapon skill in
-//! slot_4..8 or inside a skill tome is warned + dropped), the editor
-//! (the picker's option list + commit validation), and the player equip
-//! path. See DESIGN → Architecture → Level Editor → Editor UI layout →
-//! Inspector fields.
+//! slot_4..8, inside a skill tome, or in UnlockedSkills is warned +
+//! dropped), the editor (the picker's option list + commit validation),
+//! and the player equip path. Also the bar's no-duplicate machinery:
+//! `findUtilitySkillSlot` is the shared duplicate search (the live drag +
+//! editor commit convert a found duplicate into a swap; the loaders clear
+//! later duplicates keep-first; the picker marks on-bar cells with it).
+//! See DESIGN → Architecture (the equipped_utility_skills invariants) and
+//! DESIGN → Architecture → Level Editor → Editor UI layout → Inspector
+//! fields.
 
 const std = @import("std");
 const types = @import("types.zig");

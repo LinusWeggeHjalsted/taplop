@@ -355,29 +355,6 @@ Most of it is implemented (DESIGN's Level Editor section has the
 Implemented paragraph; the landed-slice history is in DONE.md). Remaining
 work:
 
-- **Utility-bar illegal-state repairs (the duplicate-skill class)** - the
-  bar's no-duplicate invariant is enforced ONLY at the live drag path
-  (swap conversion); the editor commit + the loaders are open holes: the
-  mission editor's picker can set the same utility skill on several slots
-  (entity templates AND the player loadout), and hand-edited files
-  (mission entities / player saves) load duplicates silently. Settled
-  design: ONE helper `findUtilitySkillSlot` (utility_skills.zig)
-  powering every site; the editor commit converts a found duplicate to
-  the in-game SWAP semantics; load repairs are warn-and-repair (bar
-  duplicates keep-first, later slots nulled; weapon skills dropped from
-  UnlockedSkills - closes a replay-trap path; duplicate UnlockedSkills
-  entries skipped; a bar skill not learned is unequipped); the editor
-  picker marks on-bar skills with the cooldown-mirror wash (darkest
-  theme color, 50% alpha, still pickable - pick = swap). Principle to
-  record in DESIGN → Architecture: the loaders are the THIRD authoring
-  surface - every live/editor invariant needs its load-side repair.
-  Slices:
-  - [ ] 1. Helper + live-drag refactor onto it (behavior unchanged).
-  - [ ] 2. Editor handler conversion + handler tests.
-  - [ ] 3. Loader repairs + loader tests.
-  - [ ] 4. Picker wash + picker structure test.
-  - [ ] 5. Doc sync (DESIGN no-dup paragraph rewrite + the
-        authoring-surface principle; DONE entry).
 - **OPEN (playtest-watch) - a selection move that crosses a marker
       DELETES the crossing thing.** An entity/item/tile whose move target
       is the '!' / '=' cell plans empty and is removed by the move
