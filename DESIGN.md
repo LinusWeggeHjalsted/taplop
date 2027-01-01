@@ -1086,7 +1086,7 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
   `active_anims` grows unbounded within a screen (accepted, same tradeoff as
   `event_history`) and is bounded in practice by short durations + the
   transition clear.
-  Three landed cases (all single-frame, no sheet):
+  Landed cases (all single-frame, no sheet):
   - **Skill-icon pop** (500ms): `skill_icon` kind, shows the skill's icon
     above the caster's actual art top (the `top` edge of the sprite's
     opaque-pixel bbox, via `RenderContext.sprite_bounds`), offset above the
@@ -1150,6 +1150,26 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
     clone-harvest add (the end-of-level harvest column is its own
     presentation, and it can never co-occur with the open inventory
     panel).
+  - **Item icon** (500ms): `item_icon` kind, the second UI-anchored
+    anim. Floats one landed pickup's inventory icon up from the bottom
+    bar's inventory button - the anchor is the FIRST cell of
+    `bottomBarRect` (bottom_bar.zig, the SAME shared helper
+    `buildBottomBar` renders from, so the anchor can't drift - the
+    `inventoryMaterialSidebarOrigin` pattern). The icon mirrors the
+    inventory panel's item-icon look exactly (128 native, tinted with
+    the player gradient's index 1), starting centered on the button and
+    rising one full slot with ease-out, no fade. Carries the item's
+    IDENTITY (union tag + weapon type), the skill_icon convention: anims
+    carry the enum, the view resolves the sprite via the ONE mapping
+    (`itemIconSpriteIdFromIdentity` in emit.zig, which `itemIconSpriteId`
+    delegates to) - the mapping stays UI-owned and handlers import no
+    ui. Triggered by the `pickup_items` handler, one anim per item that
+    actually LANDED (leftovers that don't fit animate nothing), gated
+    `!replaying` + player-only (a non-player pickup goes to that
+    entity's inventory - the player's button must not animate). No
+    purge: the bottom bar is always visible in-level, unlike the
+    material numbers' closable sidebar anchor. Rendered by a post-bar
+    pass in `view()`, after the bar so the icon draws over it.
   - **Aggro indicator** (500ms): `aggro_indicator` kind, shows the
     `world/aggro` sprite (128×128, ported from the Unity project's
     EnemyAggro.png) above the entity's health bar (same placement as the
@@ -1161,7 +1181,10 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
   - **Per-target stagger:** number anims stagger by their target - damage/
     heal share the `last_number_start_by_entity` map on `SessionState`,
     material numbers the `last_material_number_start_by_kind` array (the
-    kind set is fixed, so a plain array beats a map). `stampPendingAnims`
+    kind set is fixed, so a plain array beats a map), item icons the
+    `last_item_icon_start` scalar (every pickup anim shares the ONE
+    inventory-button anchor, so there is no target dimension).
+    `stampPendingAnims`
     (the frame-boundary drain, on SessionState) stamps `start_clock =
     max(animation_clock, last_for_target + 125ms)` so a same-entity
     multi-hit in one drain (e.g. Bash's attack+collision) or a same-kind

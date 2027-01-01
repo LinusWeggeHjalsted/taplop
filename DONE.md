@@ -472,6 +472,7 @@ working rules).
 - [The blur audit, step 2 - the other message surfaces come back honest; one discarded-identity fix](#the-blur-audit-step-2---the-other-message-surfaces-come-back-honest-one-discarded-identity-fix)
 - [DESIGN sediment sweep - the layering prose restated as settled design](#design-sediment-sweep---the-layering-prose-restated-as-settled-design)
 - [Utility-bar illegal-state repairs - the duplicate-skill class](#utility-bar-illegal-state-repairs---the-duplicate-skill-class)
+- [Item pickup icon anims - the number family's fourth member](#item-pickup-icon-anims---the-number-familys-fourth-member)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26668,3 +26669,48 @@ load-side gaps in the same domain, all now repaired.
   UnlockedSkills, a bar skill without a learned entry) - fixtures made
   legal, test intent unchanged; the mid-run failures were the repairs
   biting on real fixtures.
+
+## Item pickup icon anims - the number family's fourth member
+
+When the player picks up ground items, each landed item's inventory icon
+now tweens up from the bottom bar's inventory button - the
+damage/heal/material-number family's fourth one-shot anim, riding the
+existing PendingAnim machinery unchanged (replay-pure triggers, clock
+stamping in frame(), undo hides by event index, transition clear).
+
+- **Identity payload, the skill_icon convention**: the anim kind carries
+  the item's union tag + weapon type (anims carry the enum; the view
+  resolves the sprite). This avoids both alternatives: a sprite-id
+  string payload (would deviate from skill_icon, which carries SkillId,
+  not a path) and handlers importing ui for `itemIconSpriteId` (no
+  handler file imports ui today; the direction is ui-reads-state). The
+  ONE mapping gained an identity form - `itemIconSpriteIdFromIdentity`
+  (emit.zig), with `itemIconSpriteId` delegating to it - so panels and
+  anims share one switch.
+- **Shared anchor**: `bottomBarRect(screen, in_level)` extracted from
+  buildBottomBar's inline width computation - the bar now renders FROM
+  the helper, and the anim pass anchors to its first cell (the
+  inventoryMaterialSidebarOrigin pattern; the extraction surfaced that
+  the width locals were also used by the row layout, so they hoisted to
+  file-level consts).
+- **Single stagger queue**: every item-icon anim shares the one
+  inventory-button anchor, so - unlike damage numbers (per entity) or
+  material numbers (per kind) - there is no target dimension:
+  `last_item_icon_start`, a scalar, spaces consecutive pickups 0.125s.
+- **Player-only, landed-only**: queued in the pickup_items handler per
+  item that actually landed (leftovers that don't fit animate nothing),
+  next to the existing pickup cue, gated `!replaying`; non-player
+  pickups (an enemy stepping onto a stack with its radius-0 vacuum)
+  animate nothing - the items went to that entity's inventory.
+- **No purge**: the bottom bar is always visible in-level, unlike the
+  material numbers' closable sidebar anchor - the only anchor-owning
+  anim that survives `stampPendingAnims`' anchor-closed purge by
+  design.
+- Visuals as settled with the author: 500ms, ease-out, NO fade (the
+  family convention - vanish at the time gate), one full slot of rise,
+  starting centered on the button, the inventory panel's exact icon
+  look (128 native, player-gradient index 1 tint). Constants are
+  retunable in the one view pass.
+- Tests: 1189 pass (+3: the stampPendingAnims stagger/purge properties
+  extended to the new kind, the handler queue count/identity/gating
+  test, the view structure test with exact anchor math).
