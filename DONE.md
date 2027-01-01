@@ -473,6 +473,7 @@ working rules).
 - [DESIGN sediment sweep - the layering prose restated as settled design](#design-sediment-sweep---the-layering-prose-restated-as-settled-design)
 - [Utility-bar illegal-state repairs - the duplicate-skill class](#utility-bar-illegal-state-repairs---the-duplicate-skill-class)
 - [Item pickup icon anims - the number family's fourth member](#item-pickup-icon-anims---the-number-familys-fourth-member)
+- [Anim travel fan - queued number/icon streams ride distinct rays](#anim-travel-fan---queued-numbericon-streams-ride-distinct-rays)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26716,3 +26717,39 @@ stamping in frame(), undo hides by event index, transition clear).
 - Tests: 1189 pass (+3: the stampPendingAnims stagger/purge properties
   extended to the new kind, the handler queue count/identity/gating
   test, the view structure test with exact anchor math).
+
+## Anim travel fan - queued number/icon streams ride distinct rays
+
+Experiment, author-requested (then played and kept): the traveling anim
+kinds (damage/heal numbers, material numbers, item icons) fan their
+travel directions per stagger queue - consecutive queue members ride
+0, +15, -15 degrees (cycling), the FIRST always the canonical
+direction. The author's original spec was +15-first; flagged that this
+bends every solo number (the most common case in the game), and the
+order flipped to 0-first so a lone anim never bends and the fan only
+appears where there is a stream to separate. Beyond the third: plain
+cycle (a 4th reuses the 1st's lane but trails it by three stagger gaps
+- near the end of its life). The pop family (skill icon, hit flash,
+aggro) does not travel and stays unfanned.
+
+- **Bookkeeping**: the three per-queue stagger fields became
+  `AnimQueueState` structs (`number_queue_state_by_entity`,
+  `material_number_queue_state_by_kind`, `item_icon_queue_state`) -
+  last_start + a rolling fan_index, stamped by one shared
+  `stampAnimQueue`, reset exactly where the stagger resets (screen/
+  world transition, the material purge). Rolling across drains, so a
+  4th hit in a LATER drain continues the pattern.
+- **Carried on `ActiveAnim.fan_offset_degrees`** (default 0 - the
+  pop kinds and every pre-fan test literal unchanged), stamped at the
+  frame boundary - replay-purity untouched.
+- **View**: one shared `rotateUnitVector` (visually counterclockwise;
+  screen y grows downward, so the math matrix's sin terms flip). The
+  number path bends the normalized travel vector while the bbox
+  start-point selection + text-growth offsets stay on the UNROTATED
+  8-way direction; material numbers fan their rightward drift; item
+  icons fan their rise.
+- Tests: 1191 pass (+2: the fan-properties stamp test - cycling,
+  first-canonical, non-staggered kinds stay 0, rolling across drains;
+  the rotateUnitVector unit test - identity, both quadrant bends,
+  magnitude preservation - plus fanned-position assertions in the
+  material + item-icon view tests).
