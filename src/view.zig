@@ -374,6 +374,20 @@ pub fn view(
             drag_source,
         ) catch @panic("failed to build bottom bar");
 
+        // The item-pickup icons: one floating inventory icon per landed
+        // pickup, rising from the bar's inventory button. Built AFTER the
+        // bar so the icon draws over it; anchored to the SAME
+        // bottomBarRect helper the bar renders from.
+        buildItemIconAnims(
+            &ui_elements,
+            frame_allocator,
+            session,
+            current_event_index,
+            ui.screenRect(),
+            current_state.screen == .level,
+            active_theme,
+        ) catch @panic("failed to build item icon anims");
+
         // Middle panels (inventory / gear / skills / entity inspect): stacked
         // left-to-right, flush against the left edge of the screen, within the
         // band between the top and bottom bars. Each open panel with a builder
@@ -1530,6 +1544,65 @@ fn buildMiddlePanels(
             current_event_index,
             bounds,
         );
+    }
+}
+
+/// The item-pickup icon anims: one floating inventory icon per active
+/// `item_icon` anim, starting centered on the bottom bar's inventory
+/// button (the FIRST cell of `ui.bottomBarRect` - the same shared helper
+/// the bar itself renders from, so this anchor can't drift) and rising
+/// one full slot with ease-out, no fade (the number family's convention).
+/// The icon mirrors the inventory panel's item-icon look exactly
+/// (128 native, tinted with the player gradient's index 1 - panels.zig's
+/// item_color), so the rise reads as "this went into your inventory".
+/// Rendered after the bottom bar so the icon draws over the button;
+/// input passes through. Gated exactly like the other anim passes
+/// (triggering event in the projected history, clock inside the
+/// staggered start/end window). No purge: the bottom bar is always
+/// visible in-level, unlike the material numbers' closable sidebar
+/// anchor. See DESIGN → Animation.
+fn buildItemIconAnims(
+    elements: *std.ArrayList(ui.UiElement),
+    allocator: std.mem.Allocator,
+    session: *state.SessionState,
+    current_event_index: u32,
+    screen: types.Rectangle,
+    in_level: bool,
+    active_theme: types.ActiveColorTheme,
+) !void {
+    const bar = ui.bottomBarRect(screen, in_level);
+    // The inventory button: the bar's first cell.
+    const button: types.Rectangle = .{
+        .x = bar.x,
+        .y = bar.y,
+        .width = ui.slot_size,
+        .height = bar.height,
+    };
+    const item_color = active_theme.player_gradient.colors[@min(@as(u32, 1), types.gradient_color_count - 1)];
+    for (session.active_anims.items) |anim| {
+        const info = switch (anim.kind) {
+            .item_icon => |item_info| item_info,
+            else => continue,
+        };
+        if (anim.event_index >= current_event_index) continue;
+        if (session.animation_clock < anim.start_clock) continue;
+        if (session.animation_clock >= anim.end_clock) continue;
+        const eased = animProgress(anim, session.animation_clock);
+        const rise: i32 = @intFromFloat(@as(f32, @floatFromInt(ui.slot_size)) * eased);
+        // Centered on the button (the inventory panel's 128-native icon
+        // inside the 256 cell), rising from there.
+        const centered: types.ScreenPosition = .{
+            .x = button.x + @divFloor(button.width - ui.inventory_slot_size, 2),
+            .y = button.y + @divFloor(button.height - ui.inventory_slot_size, 2) - rise,
+        };
+        try elements.append(allocator, .{ .image = .{
+            .sprite_id = ui.itemIconSpriteIdFromIdentity(info.item_tag, info.weapon_type),
+            .screen_position = centered,
+            .width = ui.inventory_slot_size,
+            .height = ui.inventory_slot_size,
+            .color = item_color,
+            .blocks_input = false,
+        } });
     }
 }
 
@@ -7672,6 +7745,102 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
         icon_origin.y + 4 * ui.inventory_slot_size + @divFloor(ui.inventory_slot_size - material_number_font_size, 2),
         spend_label.screen_position.y,
     );
+}
+
+test "buildItemIconAnims: one image per active anim, rising from the bar's inventory button" {
+    const allocator = std.testing.allocator;
+
+    var session: state.SessionState = .{};
+    defer session.active_anims.deinit(allocator);
+
+    const black: types.Color = .{ .r = 0, .g = 0, .b = 0 };
+    const icon_tint: types.Color = .{ .r = 10, .g = 20, .b = 30 };
+    const theme: types.ActiveColorTheme = .{
+        .lightest = black,
+        .darkest = black,
+        .world_gradient = .{ .colors = @splat(black) },
+        .enemy_gradient = .{ .colors = @splat(black) },
+        .player_gradient = .{ .colors = .{ black, icon_tint, black, black, black, black } },
+    };
+
+    // Two item-icon anims inside the window (a sword from the stagger
+    // window's start, an amulet 0.25 into its own), one elapsed, one not
+    // yet started (staggered), one whose triggering event is not in the
+    // projected history (undone), plus a non-item anim the pass skips.
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .item_icon = .{ .item_tag = .weapon, .weapon_type = .sword } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .item_icon = .{ .item_tag = .amulet, .weapon_type = .sword } },
+        .start_clock = 125_000,
+        .end_clock = 625_000,
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .item_icon = .{ .item_tag = .coat, .weapon_type = .sword } },
+        .start_clock = 0,
+        .end_clock = 10, // elapsed at the test's clock below
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .item_icon = .{ .item_tag = .gloves, .weapon_type = .sword } },
+        .start_clock = 250_001, // not yet started at the test's clock
+        .end_clock = 750_000,
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 9, // >= the projected index - undone
+        .kind = .{ .item_icon = .{ .item_tag = .boots, .weapon_type = .sword } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+    });
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .damage_number = .{ .entity_index = 0, .value = 5, .direction = .{ .x = 1, .y = 0 } } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+    });
+    session.animation_clock = 250_000;
+
+    var elements: std.ArrayList(ui.UiElement) = .empty;
+    defer elements.deinit(allocator);
+
+    const screen = types.Rectangle{ .x = 0, .y = 0, .width = 1920, .height = 1080 };
+    try buildItemIconAnims(&elements, allocator, &session, 5, screen, true, theme);
+
+    // Only the two in-window icons render.
+    try std.testing.expectEqual(@as(usize, 2), elements.items.len);
+
+    // The anchor: the FIRST cell of the shared bar rect - centered 128
+    // icon inside the 256 cell, so the icon rides the button exactly.
+    const bar = ui.bottomBarRect(screen, true);
+    const center_x = bar.x + @divFloor(ui.slot_size - ui.inventory_slot_size, 2);
+    const center_y = bar.y + @divFloor(bar.height - ui.inventory_slot_size, 2);
+
+    const sword_icon = elements.items[0].image;
+    try std.testing.expectEqualStrings("items/sword", sword_icon.sprite_id);
+    try std.testing.expectEqual(icon_tint, sword_icon.color);
+    try std.testing.expectEqual(ui.inventory_slot_size, sword_icon.width);
+    try std.testing.expectEqual(ui.inventory_slot_size, sword_icon.height);
+    try std.testing.expect(!sword_icon.blocks_input);
+    try std.testing.expectEqual(center_x, sword_icon.screen_position.x);
+    // Midpoint clock, travel started at 0: rise = slot * easeOutCubic(0.5).
+    const sword_rise: i32 = @intFromFloat(
+        @as(f32, @floatFromInt(ui.slot_size)) * tween.easeOutCubic(0.5),
+    );
+    try std.testing.expectEqual(center_y - sword_rise, sword_icon.screen_position.y);
+
+    // The amulet: same anchor, its own staggered start (0.25 traveled).
+    const amulet_icon = elements.items[1].image;
+    try std.testing.expectEqualStrings("items/amulet", amulet_icon.sprite_id);
+    try std.testing.expectEqual(center_x, amulet_icon.screen_position.x);
+    const amulet_rise: i32 = @intFromFloat(
+        @as(f32, @floatFromInt(ui.slot_size)) * tween.easeOutCubic(0.25),
+    );
+    try std.testing.expectEqual(center_y - amulet_rise, amulet_icon.screen_position.y);
 }
 
 test "middle panels: horizontal scroll applies the offset, clamps, and publishes the max" {
