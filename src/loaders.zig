@@ -666,6 +666,22 @@ fn parseEntityDefinition(
         }
     }
 
+    // The bar's no-duplicate invariant, load-side: a skill repeated on
+    // the bar keeps its first slot; later duplicates are warned +
+    // cleared (the live drag path + the editor commit convert
+    // duplicates to swaps, so only hand-authored files reach this).
+    for (&entity.equipped_utility_skills, 0..) |*slot, slot_index| {
+        const skill_id = slot.* orelse continue;
+        if (!utility_skills.isLaterDuplicateUtilityBarSlot(&entity.equipped_utility_skills, slot_index)) continue;
+        appendWarning(
+            warnings,
+            allocator,
+            "Duplicate utility skill '{s}' in {s} (slot_{d}); the later slot cleared",
+            .{ @tagName(skill_id), file_path, slot_index + 4 },
+        );
+        slot.* = null;
+    }
+
     // Overlay layers: `layer` delimiter starts a sub-group whose following
     // `sprite`/`color_index` pairs belong to it (same convention as
     // decorations). Layers share the entity's fixed frame, so no dims to
@@ -3791,6 +3807,21 @@ fn parsePlayerLoadoutFields(
             }
         }
     }
+
+    // The bar's no-duplicate invariant, load-side (keep-first; the live
+    // drag path + the editor commit convert duplicates to swaps, so
+    // only hand-authored files reach this repair).
+    for (&player_data.equipped_utility_skills, 0..) |*slot, slot_index| {
+        const skill_id = slot.* orelse continue;
+        if (!utility_skills.isLaterDuplicateUtilityBarSlot(&player_data.equipped_utility_skills, slot_index)) continue;
+        appendWarning(
+            warnings,
+            allocator,
+            "Duplicate utility skill '{s}' in {s} (slot_{d}); the later slot cleared",
+            .{ @tagName(skill_id), file_path, slot_index + 4 },
+        );
+        slot.* = null;
+    }
 }
 
 pub fn loadPlayerSave(
@@ -3820,12 +3851,34 @@ pub fn loadPlayerSave(
         }
     }
 
-    // UnlockedSkills
+    // UnlockedSkills - only UTILITY skills are learnable (weapon skills
+    // belong to the equipped weapon; a weapon skill here would surface in
+    // the skills panel and trap replay validation when dragged onto the
+    // bar), and entries are unique (the live learn path guards
+    // re-learning, so only hand-edited saves duplicate).
     if (findSection(sections, "UnlockedSkills")) |section| {
         var skills: std.ArrayList(types.SkillId) = .empty;
         for (section.entry_groups) |group| {
             if (findValue(group.pairs, "name")) |value| {
                 if (parseEnum(types.SkillId, value)) |skill_id| {
+                    if (!utility_skills.isUtilitySkill(skill_id)) {
+                        appendWarning(
+                            warnings,
+                            allocator,
+                            "Weapon skill '{s}' in {s} cannot be a learned skill; dropped",
+                            .{ value, file_path },
+                        );
+                        continue;
+                    }
+                    if (std.mem.indexOfScalar(types.SkillId, skills.items, skill_id) != null) {
+                        appendWarning(
+                            warnings,
+                            allocator,
+                            "Duplicate learned skill '{s}' in {s}; skipped",
+                            .{ value, file_path },
+                        );
+                        continue;
+                    }
                     skills.append(allocator, skill_id) catch @panic("failed to append learned skill");
                 }
             }
@@ -3873,6 +3926,23 @@ pub fn loadPlayerSave(
     }
 
     try parsePlayerLoadoutFields(sections, allocator, file_path, warnings, &player_data);
+
+    // A bar skill must be learned (the live drag path only offers
+    // learned skills). The learned list is final here - UnlockedSkills
+    // parsed above - so an equipped skill missing from it is warned +
+    // unequipped. SAVES ONLY: mission player.txt carries no learned
+    // list, and the editor player implicitly knows every utility skill.
+    for (&player_data.equipped_utility_skills, 0..) |*slot, slot_index| {
+        const skill_id = slot.* orelse continue;
+        if (std.mem.indexOfScalar(types.SkillId, player_data.learned_skills, skill_id) != null) continue;
+        appendWarning(
+            warnings,
+            allocator,
+            "Utility skill '{s}' in {s} (slot_{d}) is not in UnlockedSkills; unequipped",
+            .{ @tagName(skill_id), file_path, slot_index + 4 },
+        );
+        slot.* = null;
+    }
 
     // CloneData
     if (findSection(sections, "CloneData")) |section| {
@@ -6109,6 +6179,57 @@ test "loadMission parses mission metadata (self-owned; hub endpoints + level cou
     freeMission(mission, allocator);
 }
 
+test "loadPlayerSave bar + learned repairs: keep-first dedup, learned gates, with warnings" {
+    const allocator = std.testing.allocator;
+    const raw_text =
+        \\Metadata
+        \\file_format_version 3
+        \\
+        \\UnlockedSkills
+        \\name blink
+        \\
+        \\name blink
+        \\
+        \\name slice
+        \\
+        \\UtilitySkills
+        \\slot_4 blink
+        \\slot_5 blink
+        \\slot_6 stone_form
+    ;
+
+    const sections = try parseConfigFile(raw_text, allocator, &player_save_sections);
+    defer freeParsedSections(sections, allocator);
+
+    var warnings: std.ArrayList([]const u8) = .empty;
+    defer warnings.deinit(allocator);
+    const player_data = try loadPlayerSave(sections, allocator, "save.txt", &warnings);
+    defer allocator.free(player_data.learned_skills);
+    defer allocator.free(player_data.clones);
+
+    // UnlockedSkills: the duplicate entry skipped, the weapon skill
+    // dropped - learned ends as exactly {blink}.
+    try std.testing.expectEqual(@as(usize, 1), player_data.learned_skills.len);
+    try std.testing.expectEqual(types.SkillId.blink, player_data.learned_skills[0]);
+
+    // The bar: slot_4 keeps blink (first occurrence), slot_5 (the later
+    // duplicate) cleared, slot_6 (stone_form, not learned) unequipped.
+    try std.testing.expectEqual(types.SkillId.blink, player_data.equipped_utility_skills[0]);
+    try std.testing.expectEqual(@as(?types.SkillId, null), player_data.equipped_utility_skills[1]);
+    try std.testing.expectEqual(@as(?types.SkillId, null), player_data.equipped_utility_skills[2]);
+
+    // One warning per repair, in parse order: duplicate learned, weapon
+    // learned, duplicate bar slot, unlearned bar slot.
+    try std.testing.expectEqual(@as(usize, 4), warnings.items.len);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[0], "Duplicate learned skill 'blink'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[1], "Weapon skill 'slice'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[2], "Duplicate utility skill 'blink'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[2], "slot_5") != null);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[3], "not in UnlockedSkills") != null);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[3], "slot_6") != null);
+    for (warnings.items) |w| allocator.free(w);
+}
+
 test "loadPlayerSave parses a save file" {
     const allocator = std.testing.allocator;
     const raw_text =
@@ -6125,7 +6246,7 @@ test "loadPlayerSave parses a save file" {
         \\DiscoveredHubs
         \\
         \\UnlockedSkills
-        \\name slice
+        \\name blink
         \\
         \\name replenish
         \\
@@ -7322,6 +7443,47 @@ test "entity utility slots: a weapon skill is warned + dropped, utility skills k
     for (warnings.items) |w| allocator.free(w);
 }
 
+test "entity utility slots: a duplicate skill keeps its first slot, later duplicates cleared" {
+    const allocator = std.testing.allocator;
+    const raw_text =
+        \\Metadata
+        \\file_format_version 1
+        \\name Test Level
+        \\
+        \\Layout
+        \\  1..
+        \\..!..
+        \\  ..=
+        \\
+        \\Entities
+        \\character_code 1
+        \\name Skeleton
+        \\slot_4 blink
+        \\slot_5 blink
+        \\
+        \\Decorations
+        \\
+        \\Items
+    ;
+
+    const sections = try parseConfigFile(raw_text, allocator, &level_sections);
+    defer freeParsedSections(sections, allocator);
+
+    var warnings: std.ArrayList([]const u8) = .empty;
+    defer warnings.deinit(allocator);
+    const level = try loadLevel(sections, null, allocator, "level.txt", &warnings);
+    defer freeLevel(level, allocator);
+
+    // Keep-first: slot_4 keeps blink, slot_5 (the later duplicate) is
+    // cleared with one warning naming the slot.
+    try std.testing.expectEqual(types.SkillId.blink, level.entities[1].equipped_utility_skills[0]);
+    try std.testing.expectEqual(@as(?types.SkillId, null), level.entities[1].equipped_utility_skills[1]);
+    try std.testing.expectEqual(@as(usize, 1), warnings.items.len);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[0], "Duplicate utility skill 'blink'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[0], "slot_5") != null);
+    for (warnings.items) |w| allocator.free(w);
+}
+
 test "loadPlayerLoadout: save-shaped player.txt - loadout fields, default stats, name defaults to Player" {
     const allocator = std.testing.allocator;
     const raw_text =
@@ -7362,6 +7524,33 @@ test "loadPlayerLoadout: save-shaped player.txt - loadout fields, default stats,
     try std.testing.expectEqual(@as(u32, 0), template.defense);
     try std.testing.expectEqual(@as(u32, 1), template.speed);
     try std.testing.expectEqual(@as(u32, 3), template.aggro_range);
+}
+
+test "loadPlayerLoadout: a duplicate bar skill keeps its first slot" {
+    const allocator = std.testing.allocator;
+    const raw_text =
+        \\Metadata
+        \\file_format_version 2
+        \\
+        \\UtilitySkills
+        \\slot_4 blink
+        \\slot_5 blink
+    ;
+
+    const sections = try parseConfigFile(raw_text, allocator, &player_loadout_sections);
+    defer freeParsedSections(sections, allocator);
+
+    var warnings: std.ArrayList([]const u8) = .empty;
+    defer warnings.deinit(allocator);
+    const template = try loadPlayerLoadout(sections, allocator, "player.txt", &warnings);
+
+    // The shared loadout parse's keep-first repair - mission player.txt
+    // rides the same dedup as player saves.
+    try std.testing.expectEqual(types.SkillId.blink, template.equipped_utility_skills[0]);
+    try std.testing.expectEqual(@as(?types.SkillId, null), template.equipped_utility_skills[1]);
+    try std.testing.expectEqual(@as(usize, 1), warnings.items.len);
+    try std.testing.expect(std.mem.indexOf(u8, warnings.items[0], "Duplicate utility skill 'blink'") != null);
+    for (warnings.items) |w| allocator.free(w);
 }
 
 test "loadPlayerLoadout: the v1 PlayerLoadout format is rejected" {

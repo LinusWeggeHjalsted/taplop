@@ -48,6 +48,19 @@ pub fn findUtilitySkillSlot(
     return null;
 }
 
+/// Whether `slots[index]` holds a skill that already appears at a LOWER
+/// index - the later occurrence a keep-first load repair clears (the
+/// live drag path + the editor commit convert duplicates to swaps, so
+/// only hand-authored files can reach the repair).
+pub fn isLaterDuplicateUtilityBarSlot(
+    slots: []const ?types.SkillId,
+    index: usize,
+) bool {
+    const skill_id = slots[index] orelse return false;
+    const first_index = findUtilitySkillSlot(slots, skill_id) orelse return false;
+    return first_index < index;
+}
+
 test "utility-skill policy: weapon skills excluded, the rest eligible" {
     try std.testing.expect(!isUtilitySkill(.slice));
     try std.testing.expect(!isUtilitySkill(.spinblade));
@@ -72,4 +85,15 @@ test "findUtilitySkillSlot: lowest match wins, nulls skipped, absent is null" {
     try std.testing.expectEqual(@as(?u32, 1), findUtilitySkillSlot(&slots, .blink));
     try std.testing.expectEqual(@as(?u32, 3), findUtilitySkillSlot(&slots, .stone_form));
     try std.testing.expectEqual(@as(?u32, null), findUtilitySkillSlot(&slots, .meditate));
+}
+
+test "isLaterDuplicateUtilityBarSlot: only later occurrences are duplicates" {
+    const slots = [types.utility_skill_count]?types.SkillId{
+        .blink, .blink, null, .stone_form, .blink,
+    };
+    try std.testing.expect(!isLaterDuplicateUtilityBarSlot(&slots, 0));
+    try std.testing.expect(isLaterDuplicateUtilityBarSlot(&slots, 1));
+    try std.testing.expect(!isLaterDuplicateUtilityBarSlot(&slots, 2)); // null
+    try std.testing.expect(!isLaterDuplicateUtilityBarSlot(&slots, 3));
+    try std.testing.expect(isLaterDuplicateUtilityBarSlot(&slots, 4));
 }
