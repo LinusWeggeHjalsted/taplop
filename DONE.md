@@ -26696,7 +26696,9 @@ stamping in frame(), undo hides by event index, transition clear).
 - **Single stagger queue**: every item-icon anim shares the one
   inventory-button anchor, so - unlike damage numbers (per entity) or
   material numbers (per kind) - there is no target dimension:
-  `last_item_icon_start`, a scalar, spaces consecutive pickups 0.125s.
+  `last_item_icon_start`, a scalar, spaces consecutive pickups 0.25s
+  (double the number anims' 0.125s - the author found the 0.125s
+  stream rushed in playtesting).
 - **Player-only, landed-only**: queued in the pickup_items handler per
   item that actually landed (leftovers that don't fit animate nothing),
   next to the existing pickup cue, gated `!replaying`; non-player

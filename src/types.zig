@@ -5203,7 +5203,8 @@ pub const AnimKind = union(enum) {
     /// (`emit.itemIconSpriteIdFromIdentity`), so the mapping stays
     /// UI-owned and handlers import no ui. ALL item-icon anims share the
     /// single inventory-button anchor, so they stagger on ONE queue
-    /// (0.125s) rather than per target. UI-anchored like the material
+    /// (0.25s - double the numbers' gap; playtest tuning) rather than
+    /// per target. UI-anchored like the material
     /// number, but needing no purge: the bottom bar is always visible
     /// in-level. Triggered by the pickup_items handler, gated !replaying
     /// + player-only. See DESIGN → Animation.

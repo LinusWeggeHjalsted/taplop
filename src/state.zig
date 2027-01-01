@@ -35,6 +35,13 @@ const firstDiffField = deep_copy.firstDiffField;
 /// Read by `stampPendingAnims`. See DESIGN → Animation.
 const number_stagger_gap_microseconds: u64 = 125_000;
 
+/// Stagger gap for the item-icon pickup anims - double the numbers'
+/// (playtest tuning: a multi-item pickup's icon stream reads rushed at
+/// 0.125s). The single-queue scalar (`last_item_icon_start`) spaces
+/// consecutive pickups this far apart. Read by `stampPendingAnims`.
+/// See DESIGN → Animation.
+const item_icon_stagger_gap_microseconds: u64 = 250_000;
+
 // Validation of player-action legality during replay (see `validatePlayerAction`).
 // `lookups` is pulled in lazily through the event_handlers → skills chain at
 // call sites, but importing it here keeps the replay-seam dependency explicit.
@@ -908,9 +915,10 @@ pub const SessionState = struct {
                 .item_icon => blk: {
                     // The pickup anims' single stagger queue: every
                     // item-icon anim shares the inventory-button anchor,
-                    // so consecutive pickups in one drain space 0.125s
-                    // apart on one scalar (no target dimension).
-                    const stagger_gap: u64 = number_stagger_gap_microseconds;
+                    // so consecutive pickups in one drain space
+                    // `item_icon_stagger_gap_microseconds` apart on one
+                    // scalar (no target dimension).
+                    const stagger_gap: u64 = item_icon_stagger_gap_microseconds;
                     const earliest = self.animation_clock;
                     const last = self.last_item_icon_start;
                     const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
@@ -5207,7 +5215,7 @@ test "stampPendingAnims: number anims stagger per entity and per material kind" 
     // target dimension), so consecutive pickups stagger regardless of
     // item identity.
     try std.testing.expectEqual(clock, anims[6].start_clock);
-    try std.testing.expectEqual(clock + number_stagger_gap_microseconds, anims[7].start_clock);
+    try std.testing.expectEqual(clock + item_icon_stagger_gap_microseconds, anims[7].start_clock);
     // end_clock = start + duration for every anim.
     for (anims) |anim| {
         try std.testing.expectEqual(anim.start_clock + 500_000, anim.end_clock);
