@@ -824,6 +824,22 @@ pub fn handleSubLevelEvent(
                         const value = functions.computeSalvageValue(item, history.salvage_definitions);
                         mission.converted_materials_collected.add(value);
                     }
+                    // One-shot anim per landed item: float its icon up
+                    // from the bottom bar's inventory button. Player-only
+                    // (a non-player pickup goes to that entity's
+                    // inventory). `current_event_index - 1` is this
+                    // pickup_items event's index (processEvent increments
+                    // before dispatch). See DESIGN → Animation.
+                    if (is_player and !history.replaying) {
+                        history.session.queueAnim(history.backing_allocator, .{
+                            .event_index = history.current_event_index - 1,
+                            .kind = .{ .item_icon = .{
+                                .item_tag = std.meta.activeTag(item),
+                                .weapon_type = if (item == .weapon) item.weapon.weapon_type else .sword,
+                            } },
+                            .duration_us = 500_000,
+                        });
+                    }
                 } else {
                     leftover_items.append(allocator, item) catch
                         @panic("failed to append leftover item");

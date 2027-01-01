@@ -454,6 +454,74 @@ test "pickup_items: player pickup adds salvage value to mission converted_materi
     try testing.expectEqual(expected.knowledge, got.knowledge);
 }
 
+test "pickup_items: player pickup queues one item-icon anim per landed item" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+    const items = try backing.allocator().dupe(types.Item, &.{
+        .{ .weapon = .{ .weapon_damage = 2, .weapon_type = .sword } },
+        .{ .amulet = .{ .spell_damage = 1 } },
+        .{ .coat = .{ .defense_bonus = 1 } },
+    });
+    const ground = try backing.allocator().dupe(types.GroundItems, &.{
+        .{ .position = .{ .x = 0, .y = 0 }, .items = items },
+    });
+    var history = harness.newHistory(test_harness.levelStateWithEntities(
+        backing.allocator(),
+        &.{.{ .team = 0, .position = .{ .x = 0, .y = 0 } }},
+        &three_by_three,
+    ));
+    history.current_state.level.?.ground_items = ground;
+    pushAndRunSub(&history, .{ .pickup_items = .{ .entity_index = 0, .position = .{ .x = 0, .y = 0 } } });
+
+    // One anim per landed item, carrying the item's identity (union tag
+    // + weapon type - the skill_icon convention: the view resolves the
+    // sprite) and the pickup event's index.
+    try testing.expectEqual(@as(usize, 3), history.session.pending_anims.items.len);
+    const expected_identities = [_]struct { tag: std.meta.Tag(types.Item), weapon_type: types.WeaponType }{
+        .{ .tag = .weapon, .weapon_type = .sword },
+        .{ .tag = .amulet, .weapon_type = .sword },
+        .{ .tag = .coat, .weapon_type = .sword },
+    };
+    for (history.session.pending_anims.items, expected_identities) |anim, expected| {
+        try testing.expectEqual(@as(u32, history.current_event_index - 1), anim.event_index);
+        try testing.expectEqual(@as(u32, 500_000), anim.duration_us);
+        const info = switch (anim.kind) {
+            .item_icon => |item_info| item_info,
+            else => return testing.expect(false),
+        };
+        try testing.expectEqual(expected.tag, info.item_tag);
+        try testing.expectEqual(expected.weapon_type, info.weapon_type);
+    }
+
+    // Leftovers don't animate: ONE free slot, three items - exactly one
+    // anim (the landed one), two leftovers stay on the ground.
+    var slots: [types.inventory_slot_count]?types.Item = @splat(.{ .amulet = .{ .spell_damage = 1 } });
+    slots[1] = null;
+    var leftover_history = harness.newHistory(test_harness.levelStateWithEntities(
+        backing.allocator(),
+        &.{.{ .team = 0, .position = .{ .x = 0, .y = 0 }, .inventory = .{ .slots = slots } }},
+        &three_by_three,
+    ));
+    leftover_history.current_state.level.?.ground_items = ground;
+    pushAndRunSub(&leftover_history, .{ .pickup_items = .{ .entity_index = 0, .position = .{ .x = 0, .y = 0 } } });
+    try testing.expectEqual(@as(usize, 1), leftover_history.session.pending_anims.items.len);
+
+    // A non-player pickup animates nothing (the items went to that
+    // entity's inventory - the player's button must not animate).
+    var enemy_history = harness.newHistory(test_harness.levelStateWithEntities(
+        backing.allocator(),
+        &.{
+            .{ .team = 0, .position = .{ .x = 0, .y = 0 } },
+            .{ .team = 1, .position = .{ .x = 1, .y = 0 } },
+        },
+        &three_by_three,
+    ));
+    enemy_history.current_state.level.?.ground_items = ground;
+    pushAndRunSub(&enemy_history, .{ .pickup_items = .{ .entity_index = 1, .position = .{ .x = 0, .y = 0 } } });
+    try testing.expectEqual(@as(usize, 0), enemy_history.session.pending_anims.items.len);
+}
+
 test "pickup_items: non-player pickup does not accumulate" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
