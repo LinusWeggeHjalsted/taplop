@@ -799,6 +799,29 @@ designed:
 ## Tech Debt / Refactoring
 
 Done items in DONE.md. Open:
+- **`doc_symbol_check.sh` has a bare-name blind spot (session
+      reflection)** - the checker validates backticked DOT-PATHS only, so
+      a bare backticked identifier (a field or fn named without a dot)
+      can go stale in AGENTS/DESIGN/TODO silently: it names a dead
+      symbol and the check still reports CLEAN (hit: the anim-fan
+      session's slice-1 commit briefly shipped DESIGN naming freshly
+      renamed queue fields - `last_number_start_by_entity` and friends -
+      caught by a manual grep, not the check). Extend the checker to
+      also flag bare backticked snake_case identifiers that resolve in
+      no .zig file - advisory, same posture as the dot-path half. Watch
+      the false-positive surface: plain English in backticks must not
+      trip it (match the identifier shape: `[a-z][a-z0-9_]*`, maybe
+      require a lowercase-underscore look and an exact-match miss
+      against all source symbols).
+- **`stampPendingAnims` call sites pass a mystery bool + a bare u32
+      (session reflection)** - `stampPendingAnims(allocator, true, 5)`:
+      the bool is the material anchor's open/closed state, the u32 the
+      post-drain projected event index, and neither reads at the six
+      call sites without the definition. A named enum param
+      (`.material_anchor_open` / `.material_anchor_closed`) or two thin
+      wrappers would make sites self-documenting. Small - touch it the
+      next time the anim stamping seam is edited rather than as its own
+      session.
 - **`zig build emrun` auto-opens a 404** (found during the padded-outline
       web smoke): build.zig's emrunStep is handed
       `zig-out/taplop.html` but the emcc step installs the html at

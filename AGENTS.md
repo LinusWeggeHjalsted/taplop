@@ -75,6 +75,13 @@ Hygiene rules that keep the above true in practice:
   once found ~295 lines stale across many sessions of forgetting, and
   the first --check run immediately caught a wrong-levels regeneration
   committed the same day - remembering is not a mechanism.
+- **Hand-written counts in prose drift the same way.** A count ("Three
+  landed cases") is a fact without a source: when the count changes,
+  nothing points back at the prose (found: six anim-case bullets
+  sitting under "Three landed cases" in DESIGN → Animation). Either
+  derive the count or don't state it ("Landed cases:") - the doc-side
+  instance of the machine-walked-truth rule, where the source of truth
+  is the bullet list itself.
 - **TODO drift is linted** (`scripts/todo_lint.sh`): checked `[x]` boxes,
   COMPLETE status words, and dangling "X below" pointers are the
   machine-checkable residue of the deletion policy above - advisory,
@@ -161,6 +168,18 @@ through `loadConfigWithFallback` (which intentionally leaks for process
 lifetime and would flag under `testing.allocator`), then overlays + frees via
 `freeSettings`, asserting no leaks. The use-after-free class is removed by
 construction (owned strings, no borrows); the leak class is now catchable.
+
+**When a new invariant lands, audit the existing fixtures.** A loader
+gate or handler guard that makes previously-legal content illegal will
+turn some fixtures red - trust the red, but don't rely on it: a fixture
+that happens not to exercise the newly-illegal shape stays green and
+silently pins the pre-rule behavior, and even the red ones need their
+INTENT kept (fixtures made legal, not deleted). The deliberate step,
+in the same change as the invariant: grep the test fixtures for
+now-illegal content. The utility-bar load gates found three (a weapon
+skill inside UnlockedSkills, a bar skill with no learned entry) - all
+pre-rule junk each fixture had been carrying silently (found during
+the utility-bar illegal-state repairs - DONE.md).
 
 `loadHub` + `loadCampaign` are self-owned too (the campaign-editor slice 1
 rider - see DONE.md, "campaign-editor slice 1, step 1"): every field they
