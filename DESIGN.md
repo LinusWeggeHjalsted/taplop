@@ -1145,7 +1145,8 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
     one anim class with an EXPLICIT REMOVAL: `stampPendingAnims` purges
     material numbers from both lists when the inventory panel isn't open
     - the anchor is gone, and reopening must not show stale numbers (the
-    per-kind stagger bookkeeping resets with the purge, so a fresh
+    stagger/fan queue slots release with the purge by construction -
+    the queue state is derived from the active list - so a fresh
     number after a reopen starts immediately). Not triggered by the
     clone-harvest add (the end-of-level harvest column is its own
     presentation, and it can never co-occur with the open inventory
@@ -1180,28 +1181,32 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
     DESIGN → Animation.
   - **Per-target stagger + travel fan:** the staggered kinds (damage/heal,
     material numbers, item icons) stagger by their target - damage/heal
-    share the `number_queue_state_by_entity` map on `SessionState`,
-    material numbers the `material_number_queue_state_by_kind` array (the
-    kind set is fixed, so a plain array beats a map), item icons the
-    single `item_icon_queue_state` (every pickup anim shares the ONE
-    inventory-button anchor, so there is no target dimension). Each
-    queue's bookkeeping (`AnimQueueState`) also rolls a FAN INDEX:
-    consecutive queue members ride distinct travel rays - 0, +15, -15
-    degrees, cycling, the FIRST always the canonical direction (a lone
-    anim never bends) - stamped onto `ActiveAnim.fan_offset_degrees` and
-    rotated into the travel unit vector by the view (the start-point
-    selection stays on the unrotated direction). The stagger spaces a
-    stream in time, the fan in space; the fan index resets exactly where
-    the stagger window does (screen/world transition, the material
-    purge). `stampPendingAnims`
-    (the frame-boundary drain, on SessionState) stamps `start_clock =
-    max(animation_clock, last_for_target + 125ms)` so a same-entity
-    multi-hit in one drain (e.g. Bash's attack+collision) or a same-kind
-    multi-salvage spaces its numbers 0.125s apart instead of overlapping. `ActiveAnim.start_clock` holds the start;
+    queue PER ENTITY (a mixed stream on one entity staggers + fans
+    together), material numbers per kind, item icons the single shared
+    queue (every pickup anim shares the ONE inventory-button anchor, so
+    there is no target dimension). The queue state is DERIVED at stamp
+    time from the active list itself (`stampAnimQueue` in state.zig) -
+    the anims are the queue's source of truth, no rolling bookkeeping to
+    desync: LIVE members (triggering event in the projected history AND
+    clock window open - exactly the render gate) constrain spacing and
+    occupy a fan lane; undone, expired, or purged members release their
+    slot by construction. The new anim stamps at
+    `max(animation_clock, last_live_start + gap)` and takes fan lane
+    `live_count mod pattern` - the pattern is 0, +15, -15 degrees,
+    cycling, the FIRST always the canonical direction (a lone anim never
+    bends) - stamped onto `ActiveAnim.fan_offset_degrees` and rotated
+    into the travel unit vector by the view (the start-point selection
+    stays on the unrotated direction). The stagger spaces a stream in
+    time, the fan in space. `stampPendingAnims`
+    (the frame-boundary drain, on SessionState, taking
+    `current_event_index` from the post-drain history) does the stamping,
+    so a same-entity multi-hit in one drain (e.g. Bash's
+    attack+collision) or a same-kind multi-salvage spaces its numbers
+    0.125s apart instead of overlapping. `ActiveAnim.start_clock` holds the start;
     `view()` gates by `animation_clock >= start_clock` (invisible before
     start) AND `< end_clock`. Non-number anims get `start_clock = end_clock -
-    duration` (start immediately). The stagger map clears on screen/world
-    transition alongside the anim lists.
+    duration` (start immediately). Nothing to clear on screen/world
+    transition beyond the anim lists themselves.
   - **Tweening:** `src/tween.zig` holds pure easing fns (`easeOutCubic`);
     `view()` computes `progress = (clock - start) / duration` clamped to
     [0, 1], eases it, and interpolates position. Pure, rendering-side,

@@ -474,6 +474,7 @@ working rules).
 - [Utility-bar illegal-state repairs - the duplicate-skill class](#utility-bar-illegal-state-repairs---the-duplicate-skill-class)
 - [Item pickup icon anims - the number family's fourth member](#item-pickup-icon-anims---the-number-familys-fourth-member)
 - [Anim travel fan - queued number/icon streams ride distinct rays](#anim-travel-fan---queued-numbericon-streams-ride-distinct-rays)
+- [Anim queue state is derived from the active list - the undo-release fix](#anim-queue-state-is-derived-from-the-active-list---the-undo-release-fix)
 <!-- doc index: end -->
 
 ## Logging & Replay
@@ -26753,3 +26754,43 @@ aggro) does not travel and stays unfanned.
   the rotateUnitVector unit test - identity, both quadrant bends,
   magnitude preservation - plus fanned-position assertions in the
   material + item-icon view tests).
+
+## Anim queue state is derived from the active list - the undo-release fix
+
+Found in playtesting (the fan/stagger session's follow-up): undoing a
+large pickup mid-stream, then picking up again, left the new icons
+delayed for the undone stream's whole remaining duration - and
+fan-phase-shifted. Root cause: the stagger/fan queue bookkeeping
+(`AnimQueueState` rolling last_start + fan index on SessionState) was a
+hand-maintained copy of a derivable fact - "which same-queue anims are
+currently visible" - and it desynced the moment its source went
+invisible by a path other than the ones it knew how to reset. The same
+class had already bitten once: the material purge needed an explicit
+bookkeeping-reset patch when it was built.
+
+- **The fix deletes state rather than adding it**: the three queue
+  fields, the `AnimQueueState` type, their transition/purge resets, and
+  the map deinit are all gone. `stampAnimQueue` now DERIVES the queue at
+  stamp time from `active_anims` - LIVE members (triggering event in
+  the projected history AND clock window open: exactly the render gate)
+  constrain spacing and occupy fan lanes; undone, expired, or purged
+  members release their slots by construction. `stampPendingAnims`
+  gained the post-drain `current_event_index` for the event half of the
+  live test.
+- **Semantic settles (author-approved)**: the fan no longer rolls
+  across TIME-separated hits - an isolated hit is always canonical
+  (matches the approved "first in any chain" intent more precisely);
+  and deep streams with expiries can momentarily share a lane with a
+  time-offset member (degrades to the pre-fan staggered look, never
+  overlap-in-place).
+- **One accepted fuzz, shared with render**: event indices are reused
+  after `discardFutureTimeline`, so a stale anim whose index gets
+  re-occupied by a new event can transiently count as live - but
+  render has the same fuzz (the anim would show again too), so the
+  queue always matches what is on screen; the anim lifetime (500ms)
+  bounds the window in practice. This is the pre-existing one-shot
+  design's own accepted tradeoff, not a new one.
+- Tests: 1191 pass, same count - the fan test's cross-drain tail became
+  the three release properties (live continuation, expiry, undo), the
+  purge test's field assertions became a derived reopen assertion, and
+  a red-check (event filter disabled) confirmed the undo leg bites.

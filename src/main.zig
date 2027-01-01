@@ -817,6 +817,7 @@ pub fn frame(backend: anytype, frame_state: *FrameState) void {
     history.session.stampPendingAnims(
         history.backing_allocator,
         history.current_state.ui_surfaces.isMiddlePanelOpen(.inventory),
+        history.current_event_index,
     );
 
     // Camera-pan persistence: if the player's tile changed this frame (a
@@ -1093,7 +1094,6 @@ pub fn run(
     defer setup.frame_state.history.session.pending_sounds.deinit(setup.frame_state.history.backing_allocator);
     defer setup.frame_state.history.session.pending_anims.deinit(setup.frame_state.history.backing_allocator);
     defer setup.frame_state.history.session.active_anims.deinit(setup.frame_state.history.backing_allocator);
-    defer setup.frame_state.history.session.number_queue_state_by_entity.deinit(setup.frame_state.history.backing_allocator);
     gameLoop(backend, &setup.frame_state);
 }
 
