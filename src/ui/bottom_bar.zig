@@ -41,6 +41,31 @@ const button_background_sprite_id = emit.button_background_sprite_id;
 const small_button_background_sprite_id = emit.small_button_background_sprite_id;
 const overlay_font_size = emit.overlay_font_size;
 
+/// The weapon-skills sub-bar width: three slots, packed flush (no gap).
+const weapon_skills_width = 3 * slot_size;
+/// The utility-skills sub-bar width: five slots, packed flush (no gap).
+const utility_skills_width = 5 * slot_size;
+
+/// The bottom bar's layout rect: one horizontally-centered row anchored
+/// to the bottom edge of `screen`, `bottom_bar_height` tall. `in_level`
+/// adds the skip button's slot to the width (levels are the only screen
+/// with the skip button). SHARED - the bar build renders from it, and the
+/// item-icon pickup anims anchor to its first cell (the inventory
+/// button), so the anim and its anchor can't drift (the
+/// `inventoryMaterialSidebarOrigin` precedent: one helper, two
+/// consumers). See DESIGN → Animation.
+pub fn bottomBarRect(screen: Rectangle, in_level: bool) Rectangle {
+    // The health globe cell is wider than slot_size to fit its border at
+    // native size (297 vs 256) - the border is authored wider than a slot, so
+    // the cell matches it rather than letting the border overhang into the
+    // gaps (which crowded the neighbors - see health_globe_border_width).
+    const content_width = slot_size * 3 // inventory, gear, skills
+    + health_globe_border_width // health (wider than a slot)
+    + weapon_skills_width + swap_button_size + utility_skills_width + (if (in_level) slot_size else 0) // skip (levels only)
+    + ui_gap * (if (in_level) @as(i32, 7) else @as(i32, 6)); // gaps between the 8 / 7 top-level cells
+    return screen.placeBottomCenter(content_width, bottom_bar_height, 0);
+}
+
 /// The bottom bar: one horizontally-centered row anchored to the bottom
 /// of `screen`, laid out left-to-right as
 ///   inventory, gear, skills, health, weapon-skills, swap, utility-skills, skip
@@ -80,25 +105,7 @@ pub fn buildBottomBar(
     const c_button_bg = p[@min(@as(u32, 5), types.gradient_color_count - 1)]; // skip + swap button bg: 5
     _ = player_color_index; // UI uses fixed indices, not the player's chosen index
 
-    const weapon_skills_width = 3 * slot_size;
-    const utility_skills_width = 5 * slot_size;
-
-    // Total content width, to size and center the row.
-    var top_level_count: i32 = 7; // inventory,gear,skills,health,wpn,swap,util
-    // The health globe cell is wider than slot_size to fit its border at
-    // native size (297 vs 256) - the border is authored wider than a slot, so
-    // the cell matches it rather than letting the border overhang into the
-    // gaps (which crowded the neighbors - see health_globe_border_width).
-    var content_width = slot_size * 3 // inventory, gear, skills
-    + health_globe_border_width // health (wider than a slot)
-    + weapon_skills_width + swap_button_size + utility_skills_width;
-    if (in_level) {
-        top_level_count += 1;
-        content_width += slot_size;
-    }
-    content_width += ui_gap * (top_level_count - 1);
-
-    const bar = screen.placeBottomCenter(content_width, bottom_bar_height, 0);
+    const bar = bottomBarRect(screen, in_level);
     var row = Row.init(bar.position(), bottom_bar_height, ui_gap);
 
     // Panel toggle buttons.

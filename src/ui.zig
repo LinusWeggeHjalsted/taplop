@@ -203,6 +203,7 @@ pub const buildEditorThemePicker = ui_editor_pickers.buildEditorThemePicker;
 pub const editorThemePickerVisibleRowLimit = ui_editor_pickers.editorThemePickerVisibleRowLimit;
 pub const buildEditorFootprintEditor = ui_editor_pickers.buildEditorFootprintEditor;
 pub const buildBottomBar = ui_bottom_bar.buildBottomBar;
+pub const bottomBarRect = ui_bottom_bar.bottomBarRect;
 pub const playerEntity = ui_panels.playerEntity;
 pub const slotContentSize = ui_panels.slotContentSize;
 pub const slotContentIcon = ui_panels.slotContentIcon;

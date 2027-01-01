@@ -355,6 +355,31 @@ Most of it is implemented (DESIGN's Level Editor section has the
 Implemented paragraph; the landed-slice history is in DONE.md). Remaining
 work:
 
+- **Item pickup icon anims (bottom-bar anchored, the number-anim
+  family's fourth member)** - when the player picks up ground items,
+  each landed item's inventory icon tweens up from the bottom bar's
+  inventory button (500ms, ease-out, no fade, one full slot of rise,
+  starting centered on the button). Settled design: the anim kind
+  carries the item's IDENTITY (union tag + weapon type - the
+  skill_icon convention: anims carry the enum, the view resolves the
+  sprite via ONE mapping, `itemIconSpriteId`, which stays UI-owned -
+  no handler-to-ui dependency direction); queued in the
+  `pickup_items` handler per item that LANDED, player-only (a
+  non-player pickup goes to that entity's inventory), gated
+  `!replaying` beside the cue; ALL item-icon anims share the one
+  inventory-button anchor so they stagger on ONE queue (a scalar
+  `last_item_icon_start` on SessionState, 0.125s gap, cleared on
+  transition); the anchor is a SHARED `bottomBarRect` helper the bar
+  build itself renders from (the inventoryMaterialSidebarOrigin
+  precedent); rendered by a sibling pass in view() after
+  buildBottomBar - no purge (the bar is always visible in-level).
+  Slices:
+  - [ ] 1. bottomBarRect extraction (pure refactor).
+  - [ ] 2. item_icon kind + stagger scalar + stamp/clear wiring +
+        state tests.
+  - [ ] 3. Handler queue site + handler tests.
+  - [ ] 4. View pass + structure tests.
+  - [ ] 5. Doc sync (DESIGN → Animation case bullet; DONE entry).
 - **OPEN (playtest-watch) - a selection move that crosses a marker
       DELETES the crossing thing.** An entity/item/tile whose move target
       is the '!' / '=' cell plans empty and is removed by the move
