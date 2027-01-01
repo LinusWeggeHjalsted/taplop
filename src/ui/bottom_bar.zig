@@ -40,11 +40,22 @@ const playerEntity = @import("panels.zig").playerEntity;
 const button_background_sprite_id = emit.button_background_sprite_id;
 const small_button_background_sprite_id = emit.small_button_background_sprite_id;
 const overlay_font_size = emit.overlay_font_size;
+const material_count_inset = emit.material_count_inset;
+const negative_color = tooltip.negative_color;
 
 /// The weapon-skills sub-bar width: three slots, packed flush (no gap).
 const weapon_skills_width = 3 * slot_size;
 /// The utility-skills sub-bar width: five slots, packed flush (no gap).
 const utility_skills_width = 5 * slot_size;
+
+/// Every inventory slot occupied - the condition for the inventory
+/// button's full marker.
+fn inventoryIsFull(inventory: types.Inventory) bool {
+    for (inventory.slots) |slot| {
+        if (slot == null) return false;
+    }
+    return true;
+}
 
 /// The bottom bar's layout rect: one horizontally-centered row anchored
 /// to the bottom edge of `screen`, `bottom_bar_height` tall. `in_level`
@@ -108,20 +119,45 @@ pub fn buildBottomBar(
     const bar = bottomBarRect(screen, in_level);
     var row = Row.init(bar.position(), bottom_bar_height, ui_gap);
 
-    // Panel toggle buttons.
+    // Panel toggle buttons. The inventory button additionally wears a
+    // red outlined "!" in its bottom-left corner while the inventory is
+    // FULL - the at-a-glance "pickup will leave loot behind" warning
+    // (the unlearned-tome "!" is the marker precedent; drawn after the
+    // button so it sits on top, non-blocking so hover reaches the
+    // button's own tooltip).
     const toggles = [_]struct { sprite: []const u8, action: Action, label: []const u8 }{
         .{ .sprite = "ui/icon_inventory", .action = .toggle_inventory, .label = "Inventory" },
         .{ .sprite = "ui/icon_gear", .action = .toggle_gear, .label = "Gear" },
         .{ .sprite = "ui/icon_skills", .action = .toggle_skills, .label = "Skills" },
     };
     for (toggles) |toggle| {
+        const cell = row.next(slot_size);
         try elements.append(allocator, .{ .button = .{
             .sprite_id = toggle.sprite,
-            .screen_position = row.next(slot_size).position(),
+            .screen_position = cell.position(),
             .action = toggle.action,
             .color = c_btn,
             .tooltip = .{ .header = try spanRow(allocator, text(toggle.label)) },
         } });
+        if (toggle.action == .toggle_inventory and inventoryIsFull(player.inventory)) {
+            try elements.append(allocator, .{
+                .text_label = .{
+                    .text = "!",
+                    // Bottom-left corner, the corner-label convention - inset
+                    // from the edges, bottom-aligned (statNumberPosition's
+                    // shape; computed inline because that helper hardcodes
+                    // the 48px material-count font size).
+                    .screen_position = .{
+                        .x = cell.x + material_count_inset,
+                        .y = cell.y + slot_size - overlay_font_size - material_count_inset,
+                    },
+                    .color = negative_color,
+                    .font_size = overlay_font_size,
+                    .outlined = true,
+                    .blocks_input = false,
+                },
+            });
+        }
     }
 
     // Health globe (vertical fill).
@@ -344,4 +380,143 @@ pub fn buildBottomBar(
             .tooltip = .{ .header = try spanRow(allocator, text("Attack step")) },
         } });
     }
+}
+
+test "buildBottomBar: red outlined \"!\" on the inventory button while the inventory is full" {
+    // The full-inventory warning marker: the unlearned-tome "!" is the
+    // precedent (a corner marker, outlined, non-blocking so the button's
+    // own tooltip survives). Style contract: the health globe's font
+    // size, the shared negative (red) color, drawn AFTER the button so
+    // it sits on top. Expected position DERIVED from the emitted button
+    // element's own cell (not re-derived layout math). The inverse: any
+    // free slot and no label in the whole bar reads "!".
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const black: types.Color = .{ .r = 0, .g = 0, .b = 0 };
+    const theme: types.ActiveColorTheme = .{
+        .lightest = black,
+        .darkest = black,
+        .world_gradient = .{ .colors = @splat(black) },
+        .enemy_gradient = .{ .colors = @splat(black) },
+        .player_gradient = .{ .colors = @splat(black) },
+    };
+    const metrics = FontMetrics{ .base_size = 100, .advances = @as([95]i32, @splat(50)) };
+    const weapon_definitions: [weapon_type_count]types.WeaponTypeDefinition = @splat(.{
+        .skill_1 = .slice,
+        .skill_2 = .slice,
+        .skill_3 = .slice,
+    });
+    const screen = Rectangle{
+        .x = 0,
+        .y = 0,
+        .width = types.reference_width,
+        .height = types.reference_height,
+    };
+
+    // Build the bar once per inventory state; returns the element list
+    // (allocated in the arena) for assertion.
+    const buildForInventory = struct {
+        fn call(
+            test_allocator: std.mem.Allocator,
+            test_theme: types.ActiveColorTheme,
+            test_metrics: FontMetrics,
+            test_screen: Rectangle,
+            definitions: *const [weapon_type_count]types.WeaponTypeDefinition,
+            slots: [types.inventory_slot_count]?types.Item,
+        ) !UiElementList {
+            const entities = try test_allocator.dupe(types.Entity, &.{
+                .{ .inventory = .{ .slots = slots } },
+            });
+            const game_state: GameState = .{
+                .screen = .level,
+                .event_stack = &.{},
+                .player_data = .{},
+                .camera = null,
+                .editor = null,
+                .replay_viewer = null,
+                .campaign = null,
+                .mission = null,
+                .level = .{ .level_tiles = &.{}, .entities = entities },
+                .hub = null,
+            };
+            var elements: UiElementList = .empty;
+            try buildBottomBar(
+                &elements,
+                test_allocator,
+                test_metrics,
+                test_screen,
+                &game_state,
+                definitions,
+                test_theme,
+                0,
+                null,
+            );
+            return elements;
+        }
+    }.call;
+
+    // Full inventory: every slot carries an item.
+    const full_slots: [types.inventory_slot_count]?types.Item = @splat(.{ .amulet = .{} });
+    const elements = try buildForInventory(
+        allocator,
+        theme,
+        metrics,
+        screen,
+        &weapon_definitions,
+        full_slots,
+    );
+
+    // The inventory button's own cell - the first toggle button emitted.
+    var inventory_button: ?ui_element.Button = null;
+    var inventory_button_index: usize = 0;
+    for (elements.items, 0..) |element, index| switch (element) {
+        .button => |button| {
+            if (button.action == .toggle_inventory) {
+                inventory_button = button;
+                inventory_button_index = index;
+            }
+        },
+        else => {},
+    };
+    try std.testing.expect(inventory_button != null);
+
+    // Exactly one "!" label, styled + placed per the marker contract.
+    var marker_count: usize = 0;
+    for (elements.items, 0..) |element, index| switch (element) {
+        .text_label => |label| {
+            if (!std.mem.eql(u8, label.text, "!")) continue;
+            marker_count += 1;
+            try std.testing.expectEqual(negative_color, label.color);
+            try std.testing.expectEqual(overlay_font_size, label.font_size);
+            try std.testing.expect(label.outlined);
+            try std.testing.expect(!label.blocks_input);
+            const expected_position = types.ScreenPosition{
+                .x = inventory_button.?.screen_position.x + material_count_inset,
+                .y = inventory_button.?.screen_position.y + inventory_button.?.height - overlay_font_size - material_count_inset,
+            };
+            try std.testing.expectEqual(expected_position, label.screen_position);
+            // Drawn after the button so the marker sits on top.
+            try std.testing.expect(index > inventory_button_index);
+        },
+        else => {},
+    };
+    try std.testing.expectEqual(@as(usize, 1), marker_count);
+
+    // One free slot: no label in the whole bar reads "!".
+    var not_full_slots = full_slots;
+    not_full_slots[0] = null;
+    const empty_marker_elements = try buildForInventory(
+        allocator,
+        theme,
+        metrics,
+        screen,
+        &weapon_definitions,
+        not_full_slots,
+    );
+    for (empty_marker_elements.items) |element| switch (element) {
+        .text_label => |label| try std.testing.expect(!std.mem.eql(u8, label.text, "!")),
+        else => {},
+    };
 }
