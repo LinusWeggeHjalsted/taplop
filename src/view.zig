@@ -1588,12 +1588,16 @@ fn buildItemIconAnims(
         if (session.animation_clock < anim.start_clock) continue;
         if (session.animation_clock >= anim.end_clock) continue;
         const eased = animProgress(anim, session.animation_clock);
-        const rise: i32 = @intFromFloat(@as(f32, @floatFromInt(ui.slot_size)) * eased);
+        // The rise fans by the stamped offset (the upward unit vector
+        // rotated - a fanned pickup drifts up-left or up-right out of
+        // the button).
+        const fanned = rotateUnitVector(0.0, -1.0, anim.fan_offset_degrees);
+        const travel: f32 = @as(f32, @floatFromInt(ui.slot_size)) * eased;
         // Centered on the button (the inventory panel's 128-native icon
         // inside the 256 cell), rising from there.
         const centered: types.ScreenPosition = .{
-            .x = button.x + @divFloor(button.width - ui.inventory_slot_size, 2),
-            .y = button.y + @divFloor(button.height - ui.inventory_slot_size, 2) - rise,
+            .x = button.x + @divFloor(button.width - ui.inventory_slot_size, 2) + @as(i32, @intFromFloat(@round(fanned.x * travel))),
+            .y = button.y + @divFloor(button.height - ui.inventory_slot_size, 2) + @as(i32, @intFromFloat(@round(fanned.y * travel))),
         };
         try elements.append(allocator, .{ .image = .{
             .sprite_id = ui.itemIconSpriteIdFromIdentity(info.item_tag, info.weapon_type),
@@ -1632,19 +1636,20 @@ fn buildMaterialNumberLabels(
         if (session.animation_clock < anim.start_clock) continue;
         if (session.animation_clock >= anim.end_clock) continue;
         // animProgress returns the EASED progress (the damage-number
-        // convention) - no second easing here.
+        // convention) - no second easing here. The drift fans by the
+        // stamped offset (the rightward unit vector rotated - a fanned
+        // number rises or dips slightly beside its icon row).
         const eased = animProgress(anim, session.animation_clock);
-        const travel: i32 = @intFromFloat(
-            @as(f32, @floatFromInt(@divTrunc(ui.inventory_slot_size, 2))) * eased,
-        );
+        const fanned = rotateUnitVector(1.0, 0.0, anim.fan_offset_degrees);
+        const travel: f32 = @as(f32, @floatFromInt(@divTrunc(ui.inventory_slot_size, 2))) * eased;
         const icon_y = icon_origin.y + @as(i32, @intCast(info.kind_index)) * ui.inventory_slot_size;
         const label = try materialDeltaText(allocator, info.delta);
         try elements.append(allocator, .{
             .text_label = .{
                 .text = label,
                 .screen_position = .{
-                    .x = icon_origin.x + ui.inventory_slot_size + ui.ui_gap + travel,
-                    .y = icon_y + @divFloor(ui.inventory_slot_size - material_number_font_size, 2),
+                    .x = icon_origin.x + ui.inventory_slot_size + ui.ui_gap + @as(i32, @intFromFloat(@round(fanned.x * travel))),
+                    .y = icon_y + @divFloor(ui.inventory_slot_size - material_number_font_size, 2) + @as(i32, @intFromFloat(@round(fanned.y * travel))),
                 },
                 .font_size = material_number_font_size,
                 // Gains read green, spends red - including the sign glyph.
@@ -2386,6 +2391,7 @@ fn buildWorldOverlays(
                     camera,
                     zoom,
                     info.direction,
+                    anim.fan_offset_degrees,
                     progress,
                     font_metrics,
                     text,
@@ -2414,6 +2420,7 @@ fn buildWorldOverlays(
                     camera,
                     zoom,
                     .{ .x = 1, .y = -1 },
+                    anim.fan_offset_degrees,
                     progress,
                     font_metrics,
                     text,
@@ -2493,6 +2500,27 @@ fn animProgress(anim: types.ActiveAnim, animation_clock: u64) f32 {
     return tween.easeOutCubic(raw);
 }
 
+/// Rotate a travel unit vector by `degrees`, counterclockwise as seen on
+/// screen (+15 bends a rightward drift upward). Screen y grows downward,
+/// so the math-convention matrix's sin terms flip to keep the visual
+/// direction. Pure float math - the fan the staggered number/icon anims
+/// ride (see DESIGN → Animation). A 0 degree offset is an identity
+/// return, no trig.
+fn rotateUnitVector(
+    unit_x: f32,
+    unit_y: f32,
+    degrees: i32,
+) struct { x: f32, y: f32 } {
+    if (degrees == 0) return .{ .x = unit_x, .y = unit_y };
+    const radians = @as(f32, @floatFromInt(degrees)) * std.math.pi / 180.0;
+    const cos = @cos(radians);
+    const sin = @sin(radians);
+    return .{
+        .x = unit_x * cos + unit_y * sin,
+        .y = -unit_x * sin + unit_y * cos,
+    };
+}
+
 /// Compute the screen-space top-left for a floating number anim, given the
 /// entity, its sprite bbox, the travel `direction` (-1/0/1 per axis), and the
 /// eased `progress` in [0, 1]. The number starts at the bbox edge/corner
@@ -2506,6 +2534,11 @@ fn numberAnimPosition(
     camera: types.Camera,
     zoom: f32,
     direction: types.Vector2,
+    /// The queue fan offset stamped at activation - the travel unit
+    /// vector bends by it (the start-point selection + text-growth
+    /// offsets below stay on the unrotated direction; only the travel
+    /// fans). See DESIGN → Animation.
+    fan_offset_degrees: i32,
     progress: f32,
     font_metrics: ui.FontMetrics,
     text: []const u8,
@@ -2540,13 +2573,15 @@ fn numberAnimPosition(
     const start_y: f32 = if (dy < 0) top_y else if (dy > 0) bottom_y else (top_y + bottom_y) / 2;
 
     // Travel 1 tile along the normalized direction (diagonal → magnitude 1,
-    // not √2, so the visual distance is consistent across the 8 directions).
+    // not √2, so the visual distance is consistent across the 8 directions),
+    // fanned by the stamped offset for queued numbers.
     const mag = @sqrt(@as(f32, @floatFromInt(dx * dx + dy * dy)));
     const unit_x = @as(f32, @floatFromInt(dx)) / mag;
     const unit_y = @as(f32, @floatFromInt(dy)) / mag;
+    const fanned = rotateUnitVector(unit_x, unit_y, fan_offset_degrees);
     const travel = number_travel_tiles * input.tile_size_pixels * zoom;
-    const end_x = start_x + unit_x * travel;
-    const end_y = start_y + unit_y * travel;
+    const end_x = start_x + fanned.x * travel;
+    const end_y = start_y + fanned.y * travel;
     var x = start_x + (end_x - start_x) * progress;
     var y = start_y + (end_y - start_y) * progress;
 
@@ -7680,6 +7715,15 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
         .start_clock = 250_001, // not yet started at the test's clock
         .end_clock = 750_000,
     });
+    // A FANNED in-window number (-15: the rightward drift bent downward
+    // beside its row).
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .material_number = .{ .kind_index = 2, .delta = 1 } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+        .fan_offset_degrees = -15,
+    });
     try session.active_anims.append(allocator, .{
         .event_index = 9, // >= the projected index - undone
         .kind = .{ .material_number = .{ .kind_index = 3, .delta = 1 } },
@@ -7705,7 +7749,7 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
     };
     try buildMaterialNumberLabels(&elements, allocator, &session, 5, bounds);
 
-    try std.testing.expectEqual(@as(usize, 2), elements.items.len);
+    try std.testing.expectEqual(@as(usize, 3), elements.items.len);
     const gain_text = elements.items[0].text_label.text;
     const spend_text = elements.items[1].text_label.text;
     defer allocator.free(gain_text);
@@ -7745,6 +7789,43 @@ test "buildMaterialNumberLabels: one label per active anim, anchored right of th
         icon_origin.y + 4 * ui.inventory_slot_size + @divFloor(ui.inventory_slot_size - material_number_font_size, 2),
         spend_label.screen_position.y,
     );
+
+    // The fanned kind-2 label: the rightward unit vector rotated -15
+    // (visually clockwise - the drift dips below its row).
+    const fanned_text = elements.items[2].text_label.text;
+    defer allocator.free(fanned_text);
+    const radians_15: f32 = 15.0 * std.math.pi / 180.0;
+    const eased_half_slot_f: f32 =
+        @as(f32, @floatFromInt(@divTrunc(ui.inventory_slot_size, 2))) * tween.easeOutCubic(0.5);
+    const fanned_label = elements.items[2].text_label;
+    try std.testing.expectEqualStrings("+1", fanned_label.text);
+    try std.testing.expectEqual(
+        icon_origin.x + ui.inventory_slot_size + ui.ui_gap + @as(i32, @intFromFloat(@round(@cos(radians_15) * eased_half_slot_f))),
+        fanned_label.screen_position.x,
+    );
+    try std.testing.expectEqual(
+        icon_origin.y + 2 * ui.inventory_slot_size + @divFloor(ui.inventory_slot_size - material_number_font_size, 2) + @as(i32, @intFromFloat(@round(@sin(radians_15) * eased_half_slot_f))),
+        fanned_label.screen_position.y,
+    );
+}
+
+test "rotateUnitVector: visually counterclockwise; 0 is the identity" {
+    const radians_15: f32 = 15.0 * std.math.pi / 180.0;
+    // 0 degrees: identity, no trig.
+    const identity = rotateUnitVector(1.0, 0.0, 0);
+    try std.testing.expectEqual(@as(f32, 1.0), identity.x);
+    try std.testing.expectEqual(@as(f32, 0.0), identity.y);
+    // +15 on a rightward vector bends it UP (screen y grows downward, so
+    // the y component goes negative).
+    const right_up = rotateUnitVector(1.0, 0.0, 15);
+    try std.testing.expectApproxEqAbs(@cos(radians_15), right_up.x, 0.0001);
+    try std.testing.expectApproxEqAbs(-@sin(radians_15), right_up.y, 0.0001);
+    // +15 on an upward vector bends it LEFT (x goes negative).
+    const up_left = rotateUnitVector(0.0, -1.0, 15);
+    try std.testing.expectApproxEqAbs(-@sin(radians_15), up_left.x, 0.0001);
+    try std.testing.expectApproxEqAbs(-@cos(radians_15), up_left.y, 0.0001);
+    // Magnitude is preserved (a pure rotation).
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), @sqrt(right_up.x * right_up.x + right_up.y * right_up.y), 0.0001);
 }
 
 test "buildItemIconAnims: one image per active anim, rising from the bar's inventory button" {
@@ -7779,6 +7860,15 @@ test "buildItemIconAnims: one image per active anim, rising from the bar's inven
         .start_clock = 125_000,
         .end_clock = 625_000,
     });
+    // A FANNED in-window icon (+15: the rise bent visually
+    // counterclockwise - up-LEFT out of the button).
+    try session.active_anims.append(allocator, .{
+        .event_index = 1,
+        .kind = .{ .item_icon = .{ .item_tag = .gloves, .weapon_type = .sword } },
+        .start_clock = 0,
+        .end_clock = 500_000,
+        .fan_offset_degrees = 15,
+    });
     try session.active_anims.append(allocator, .{
         .event_index = 1,
         .kind = .{ .item_icon = .{ .item_tag = .coat, .weapon_type = .sword } },
@@ -7811,8 +7901,8 @@ test "buildItemIconAnims: one image per active anim, rising from the bar's inven
     const screen = types.Rectangle{ .x = 0, .y = 0, .width = 1920, .height = 1080 };
     try buildItemIconAnims(&elements, allocator, &session, 5, screen, true, theme);
 
-    // Only the two in-window icons render.
-    try std.testing.expectEqual(@as(usize, 2), elements.items.len);
+    // Only the three in-window icons render.
+    try std.testing.expectEqual(@as(usize, 3), elements.items.len);
 
     // The anchor: the FIRST cell of the shared bar rect - centered 128
     // icon inside the 256 cell, so the icon rides the button exactly.
@@ -7841,6 +7931,15 @@ test "buildItemIconAnims: one image per active anim, rising from the bar's inven
         @as(f32, @floatFromInt(ui.slot_size)) * tween.easeOutCubic(0.25),
     );
     try std.testing.expectEqual(center_y - amulet_rise, amulet_icon.screen_position.y);
+
+    // The fanned gloves icon: the upward unit vector rotated +15 -
+    // up-left at mid-travel, same anchor center.
+    const fan_radians: f32 = 15.0 * std.math.pi / 180.0;
+    const eased_slot: f32 = @as(f32, @floatFromInt(ui.slot_size)) * tween.easeOutCubic(0.5);
+    const gloves_icon = elements.items[2].image;
+    try std.testing.expectEqualStrings("items/gloves", gloves_icon.sprite_id);
+    try std.testing.expectEqual(center_x + @as(i32, @intFromFloat(@round(-@sin(fan_radians) * eased_slot))), gloves_icon.screen_position.x);
+    try std.testing.expectEqual(center_y + @as(i32, @intFromFloat(@round(-@cos(fan_radians) * eased_slot))), gloves_icon.screen_position.y);
 }
 
 test "middle panels: horizontal scroll applies the offset, clamps, and publishes the max" {
