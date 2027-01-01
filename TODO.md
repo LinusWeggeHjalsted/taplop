@@ -355,6 +355,20 @@ Most of it is implemented (DESIGN's Level Editor section has the
 Implemented paragraph; the landed-slice history is in DONE.md). Remaining
 work:
 
+- **Fan out the traveling anims (queued number/icon streams ride
+  distinct rays)** - experiment, author-requested: consecutive anims in a
+  stagger queue fan their travel directions (0, +15, -15 degrees,
+  CYCLING; the first is always the canonical direction so a lone anim
+  never bends). Applies to the four TRAVELING kinds (damage/heal/
+  material numbers + item icons); the pop family stays put. Mechanism
+  mirrors the stagger: per-queue rolling fan index stamped in
+  stampPendingAnims (rolling across drains, reset with the stagger -
+  transition + material purge), carried on ActiveAnim as
+  `fan_offset_degrees`, rotated into the travel unit vector by the
+  view (one shared rotation helper). Slices:
+  - [ ] 1. Queue bookkeeping + fan stamping + state tests.
+  - [ ] 2. View rotation at the four travel sites + view tests.
+  - [ ] 3. Doc sync (DESIGN → Animation; DONE entry).
 - **OPEN (playtest-watch) - a selection move that crosses a marker
       DELETES the crossing thing.** An entity/item/tile whose move target
       is the '!' / '=' cell plans empty and is removed by the move

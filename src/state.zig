@@ -37,10 +37,51 @@ const number_stagger_gap_microseconds: u64 = 125_000;
 
 /// Stagger gap for the item-icon pickup anims - double the numbers'
 /// (playtest tuning: a multi-item pickup's icon stream reads rushed at
-/// 0.125s). The single-queue scalar (`last_item_icon_start`) spaces
+/// 0.125s). The single queue (`item_icon_queue_state`) spaces
 /// consecutive pickups this far apart. Read by `stampPendingAnims`.
 /// See DESIGN → Animation.
 const item_icon_stagger_gap_microseconds: u64 = 250_000;
+
+/// The fan pattern for consecutive anims in a stagger queue: each rides
+/// a distinct ray so a stream reads as separate lanes instead of one
+/// column. The FIRST entry is 0 (the canonical direction - a lone anim
+/// never bends), then the pattern cycles. Applied by `stampPendingAnims`
+/// (the rolling index lives in `AnimQueueState`); the view rotates the
+/// anim's travel unit vector by the stamped offset. See DESIGN →
+/// Animation.
+const anim_fan_pattern_degrees = [_]i32{ 0, 15, -15 };
+
+/// Per-queue bookkeeping for the staggered anim kinds (damage/heal per
+/// ENTITY, material numbers per KIND, item icons the single shared
+/// queue): the rolling stagger window + the rolling fan index. Both
+/// reset together (screen/world transition; the material purge) so a
+/// fresh queue starts immediately AND at the canonical angle.
+const AnimQueueState = struct {
+    /// The last stamped start (the stagger window); 0 = no predecessor.
+    last_start: u64 = 0,
+    /// Anim count stamped since reset - the fan pattern index.
+    fan_index: u32 = 0,
+};
+
+/// Stamp one stagger queue: the staggered start (`gap` past the queue's
+/// last, or immediately when the queue is fresh) + the fan offset from
+/// the rolling index (advanced here). Mutates the queue; the caller
+/// owns its storage. See DESIGN → Animation.
+fn stampAnimQueue(
+    queue: *AnimQueueState,
+    animation_clock: u64,
+    stagger_gap_microseconds: u64,
+) struct { start_clock: u64, fan_offset_degrees: i32 } {
+    const start_clock: u64 = if (queue.last_start == 0)
+        animation_clock
+    else
+        @max(animation_clock, queue.last_start + stagger_gap_microseconds);
+    const fan_offset_degrees: i32 =
+        anim_fan_pattern_degrees[queue.fan_index % anim_fan_pattern_degrees.len];
+    queue.last_start = start_clock;
+    queue.fan_index += 1;
+    return .{ .start_clock = start_clock, .fan_offset_degrees = fan_offset_degrees };
+}
 
 // Validation of player-action legality during replay (see `validatePlayerAction`).
 // `lookups` is pulled in lazily through the event_handlers → skills chain at
@@ -541,31 +582,30 @@ pub const SessionState = struct {
     /// transitions can't orphan the buffer; bounded by the longest drag.
     /// Backed by `backing_allocator` (the `active_anims` shape).
     editor_tile_drag_visited: std.ArrayListUnmanaged(types.Vector2) = .empty,
-    /// Per-entity last number-anim start clock (session-relative us), for the
-    /// 0.125s per-entity stagger: a same-entity multi-hit in one drain (e.g.
-    /// Bash's attack+collision) spaces its numbers so they don't overlap.
-    /// `frame()` reads + updates this when activating a `damage_number`/
-    /// `heal_number`; cleared on screen/world transition alongside the anim
-    /// lists. Off the undoable GameState → replay-safe. Backed by
-    /// `backing_allocator`. See DESIGN → Animation.
-    last_number_start_by_entity: std.AutoHashMapUnmanaged(u32, u64) = .empty,
-    /// Per-kind last material-number start clock (session-relative us), for
-    /// the 0.125s per-kind stagger: a same-kind multi-salvage drain spaces
-    /// its numbers like the per-entity combat-number stagger spaces
-    /// multi-hits. Indexed by `emit.material_kinds` order (the canonical
+    /// Per-ENTITY anim-queue bookkeeping (damage/heal numbers): the 0.125s
+    /// stagger window + the rolling fan index - a same-entity multi-hit in
+    /// one drain (e.g. Bash's attack+collision) spaces its numbers so they
+    /// don't overlap, and consecutive numbers ride fanned rays (see
+    /// `AnimQueueState` / DESIGN → Animation). Cleared on screen/world
+    /// transition alongside the anim lists. Off the undoable GameState →
+    /// replay-safe. Backed by `backing_allocator`.
+    number_queue_state_by_entity: std.AutoHashMapUnmanaged(u32, AnimQueueState) = .empty,
+    /// Per-KIND anim-queue bookkeeping (material numbers): the 0.125s
+    /// stagger window + the rolling fan index. Indexed by
+    /// `emit.material_kinds` order (the canonical
     /// `types.material_kind_count` kinds); cleared on screen/world
     /// transition alongside the anim lists, and reset by
     /// `stampPendingAnims` when the inventory panel (the anims' anchor)
     /// closes (purged numbers are gone - a reopen's fresh numbers start
-    /// immediately). Off the undoable GameState → replay-safe. See DESIGN
-    /// → Animation.
-    last_material_number_start_by_kind: [types.material_kind_count]u64 = @splat(0),
-    /// The last item-icon anim's stamped start (the pickup anims' SINGLE
-    /// stagger queue - they all share the inventory-button anchor, so
-    /// unlike damage numbers (per entity) or material numbers (per kind)
-    /// there is no target dimension; one scalar). Read by
+    /// immediately, at the canonical angle). Off the undoable GameState →
+    /// replay-safe. See DESIGN → Animation.
+    material_number_queue_state_by_kind: [types.material_kind_count]AnimQueueState = @splat(.{}),
+    /// The pickup item-icon anims' SINGLE queue state (they all share the
+    /// inventory-button anchor, so unlike damage numbers (per entity) or
+    /// material numbers (per kind) there is no target dimension): the
+    /// 0.25s stagger window + the rolling fan index. Read by
     /// `stampPendingAnims`. See DESIGN → Animation.
-    last_item_icon_start: u64 = 0,
+    item_icon_queue_state: AnimQueueState = .{},
 
     /// The button currently under a press (the `Action` it carries), for the
     /// press-then-release click model: the action fires on release over the
@@ -826,9 +866,9 @@ pub const SessionState = struct {
     ) void {
         self.active_anims.clearRetainingCapacity();
         self.pending_anims.clearRetainingCapacity();
-        self.last_number_start_by_entity.clearRetainingCapacity();
-        self.last_material_number_start_by_kind = @splat(0);
-        self.last_item_icon_start = 0;
+        self.number_queue_state_by_entity.clearRetainingCapacity();
+        self.material_number_queue_state_by_kind = @splat(.{});
+        self.item_icon_queue_state = .{};
     }
 
     /// Stamp + activate the drained pending anims: `end_clock` from the
@@ -876,54 +916,67 @@ pub const SessionState = struct {
             // separate numbers visible TOGETHER, and the purged numbers
             // are gone - a fresh number after a reopen starts immediately
             // instead of waiting out an invisible predecessor's slot.
-            self.last_material_number_start_by_kind = @splat(0);
+            self.material_number_queue_state_by_kind = @splat(.{});
         }
         const pending_anims = self.drainPendingAnims();
         for (pending_anims) |anim| {
-            // Number anims are staggered so same-entity / same-kind numbers
-            // in one drain don't overlap; other anims start immediately.
+            // The staggered kinds (number + icon anims) space same-queue
+            // anims via `stampAnimQueue` - which also assigns the travel
+            // fan (consecutive queue members ride distinct rays, first
+            // always canonical); other anims start immediately, unfanned.
             // `start_clock` is when the anim begins visibly advancing;
             // `end_clock` is `start_clock + duration_us`. See DESIGN →
             // Animation.
+            var fan_offset_degrees: i32 = 0;
             const start_clock: u64 = switch (anim.kind) {
                 .damage_number => |info| blk: {
-                    const stagger_gap: u64 = number_stagger_gap_microseconds;
-                    const earliest = self.animation_clock;
-                    const last = self.last_number_start_by_entity.get(info.entity_index) orelse 0;
-                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
-                    self.last_number_start_by_entity.put(allocator, info.entity_index, s) catch
-                        @panic("failed to update number stagger map");
-                    break :blk s;
+                    const queue = self.number_queue_state_by_entity.getOrPut(
+                        allocator,
+                        info.entity_index,
+                    ) catch @panic("failed to update number queue state");
+                    if (!queue.found_existing) queue.value_ptr.* = .{};
+                    const stamped = stampAnimQueue(
+                        queue.value_ptr,
+                        self.animation_clock,
+                        number_stagger_gap_microseconds,
+                    );
+                    fan_offset_degrees = stamped.fan_offset_degrees;
+                    break :blk stamped.start_clock;
                 },
                 .heal_number => |info| blk: {
-                    const stagger_gap: u64 = number_stagger_gap_microseconds;
-                    const earliest = self.animation_clock;
-                    const last = self.last_number_start_by_entity.get(info.entity_index) orelse 0;
-                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
-                    self.last_number_start_by_entity.put(allocator, info.entity_index, s) catch
-                        @panic("failed to update number stagger map");
-                    break :blk s;
+                    const queue = self.number_queue_state_by_entity.getOrPut(
+                        allocator,
+                        info.entity_index,
+                    ) catch @panic("failed to update number queue state");
+                    if (!queue.found_existing) queue.value_ptr.* = .{};
+                    const stamped = stampAnimQueue(
+                        queue.value_ptr,
+                        self.animation_clock,
+                        number_stagger_gap_microseconds,
+                    );
+                    fan_offset_degrees = stamped.fan_offset_degrees;
+                    break :blk stamped.start_clock;
                 },
                 .material_number => |info| blk: {
-                    const stagger_gap: u64 = number_stagger_gap_microseconds;
-                    const earliest = self.animation_clock;
-                    const last = self.last_material_number_start_by_kind[info.kind_index];
-                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
-                    self.last_material_number_start_by_kind[info.kind_index] = s;
-                    break :blk s;
+                    const stamped = stampAnimQueue(
+                        &self.material_number_queue_state_by_kind[info.kind_index],
+                        self.animation_clock,
+                        number_stagger_gap_microseconds,
+                    );
+                    fan_offset_degrees = stamped.fan_offset_degrees;
+                    break :blk stamped.start_clock;
                 },
                 .item_icon => blk: {
                     // The pickup anims' single stagger queue: every
                     // item-icon anim shares the inventory-button anchor,
-                    // so consecutive pickups in one drain space
-                    // `item_icon_stagger_gap_microseconds` apart on one
-                    // scalar (no target dimension).
-                    const stagger_gap: u64 = item_icon_stagger_gap_microseconds;
-                    const earliest = self.animation_clock;
-                    const last = self.last_item_icon_start;
-                    const s = if (last == 0) earliest else @max(earliest, last + stagger_gap);
-                    self.last_item_icon_start = s;
-                    break :blk s;
+                    // so there is no target dimension - one scalar queue.
+                    const stamped = stampAnimQueue(
+                        &self.item_icon_queue_state,
+                        self.animation_clock,
+                        item_icon_stagger_gap_microseconds,
+                    );
+                    fan_offset_degrees = stamped.fan_offset_degrees;
+                    break :blk stamped.start_clock;
                 },
                 else => self.animation_clock,
             };
@@ -932,6 +985,7 @@ pub const SessionState = struct {
                 .kind = anim.kind,
                 .start_clock = start_clock,
                 .end_clock = start_clock + anim.duration_us,
+                .fan_offset_degrees = fan_offset_degrees,
             }) catch @panic("failed to activate anim");
         }
     }
@@ -1485,7 +1539,7 @@ pub const GameStateHistory = struct {
         self.session.pending_anims.deinit(allocator);
         self.session.active_anims.deinit(allocator);
         self.session.editor_tile_drag_visited.deinit(allocator);
-        self.session.last_number_start_by_entity.deinit(allocator);
+        self.session.number_queue_state_by_entity.deinit(allocator);
         file_source_mod.freeSaveFiles(allocator, self.session.save_files);
         file_source_mod.freeMissions(allocator, self.session.local_missions);
         file_source_mod.freeMissions(allocator, self.session.editor_official_missions);
@@ -5216,10 +5270,73 @@ test "stampPendingAnims: number anims stagger per entity and per material kind" 
     // item identity.
     try std.testing.expectEqual(clock, anims[6].start_clock);
     try std.testing.expectEqual(clock + item_icon_stagger_gap_microseconds, anims[7].start_clock);
+    // The fan mirrors the stagger's queue shape: first-in-queue always
+    // 0 (canonical), the second +15 - per entity, per kind, and the
+    // single item queue alike.
+    try std.testing.expectEqual(@as(i32, 0), anims[0].fan_offset_degrees);
+    try std.testing.expectEqual(@as(i32, 15), anims[1].fan_offset_degrees);
+    try std.testing.expectEqual(@as(i32, 0), anims[2].fan_offset_degrees);
+    try std.testing.expectEqual(@as(i32, 0), anims[3].fan_offset_degrees);
+    try std.testing.expectEqual(@as(i32, 15), anims[4].fan_offset_degrees);
+    try std.testing.expectEqual(@as(i32, 0), anims[5].fan_offset_degrees);
+    try std.testing.expectEqual(@as(i32, 0), anims[6].fan_offset_degrees);
+    try std.testing.expectEqual(@as(i32, 15), anims[7].fan_offset_degrees);
     // end_clock = start + duration for every anim.
     for (anims) |anim| {
         try std.testing.expectEqual(anim.start_clock + 500_000, anim.end_clock);
     }
+}
+
+test "stampPendingAnims: queued anims fan 0, +15, -15 cycling; non-staggered kinds stay canonical" {
+    var backing = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer backing.deinit();
+    var harness = test_harness.Harness.init(backing.allocator());
+    var history = harness.newHistory(null);
+
+    // Five same-entity damage numbers: 0, +15, -15, then the pattern
+    // cycles back to 0, +15. Plus a skill icon (non-staggered) that
+    // stays at the canonical 0 whatever its queue position.
+    for (0..5) |hit| {
+        history.session.queueAnim(backing.allocator(), .{
+            .event_index = 0,
+            .kind = .{ .damage_number = .{
+                .entity_index = 3,
+                .value = @intCast(hit + 1),
+                .direction = .{ .x = 1, .y = 0 },
+            } },
+            .duration_us = 500_000,
+        });
+    }
+    history.session.queueAnim(backing.allocator(), .{
+        .event_index = 0,
+        .kind = .{ .skill_icon = .{ .entity_index = 3, .skill_id = .bash } },
+        .duration_us = 500_000,
+    });
+    history.session.animation_clock = 1_000_000;
+    history.session.stampPendingAnims(backing.allocator(), true);
+
+    const anims = history.session.active_anims.items;
+    try std.testing.expectEqual(@as(usize, 6), anims.len);
+    const expected_fans = [_]i32{ 0, 15, -15, 0, 15 };
+    for (anims[0..5], expected_fans) |anim, expected| {
+        try std.testing.expectEqual(expected, anim.fan_offset_degrees);
+    }
+    // The non-staggered kind is never fanned.
+    try std.testing.expectEqual(@as(i32, 0), anims[5].fan_offset_degrees);
+    // The rolling index survives across drains (the queue's next anim
+    // continues the pattern): one more hit lands on -15.
+    history.session.queueAnim(backing.allocator(), .{
+        .event_index = 0,
+        .kind = .{ .damage_number = .{
+            .entity_index = 3,
+            .value = 9,
+            .direction = .{ .x = 1, .y = 0 },
+        } },
+        .duration_us = 500_000,
+    });
+    history.session.animation_clock = 2_000_000;
+    history.session.stampPendingAnims(backing.allocator(), true);
+    try std.testing.expectEqual(@as(i32, -15), history.session.active_anims.items[6].fan_offset_degrees);
 }
 
 test "stampPendingAnims: closed inventory anchor purges material numbers, others stay" {
@@ -5274,5 +5391,6 @@ test "stampPendingAnims: closed inventory anchor purges material numbers, others
     // The stagger bookkeeping resets with the purge, so a reopen + fresh
     // same-kind number starts immediately rather than inheriting the
     // pre-close stagger slot.
-    try std.testing.expectEqual(@as(u64, 0), history.session.last_material_number_start_by_kind[1]);
+    try std.testing.expectEqual(@as(u64, 0), history.session.material_number_queue_state_by_kind[1].last_start);
+    try std.testing.expectEqual(@as(u32, 0), history.session.material_number_queue_state_by_kind[1].fan_index);
 }

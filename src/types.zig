@@ -5241,6 +5241,14 @@ pub const ActiveAnim = struct {
     kind: AnimKind,
     start_clock: u64,
     end_clock: u64,
+    /// Travel-direction fan for the staggered number/icon kinds:
+    /// consecutive anims in a queue ride distinct rays (0, +15, -15
+    /// degrees, cycling - the FIRST is always the canonical direction,
+    /// so a lone anim never bends). Stamped by `stampPendingAnims` from
+    /// the queue's rolling index; the view rotates the anim's travel
+    /// unit vector by it. 0 for the non-staggered kinds (the default).
+    /// See DESIGN → Animation.
+    fan_offset_degrees: i32 = 0,
 };
 
 /// A floating icon drawn above world sprites, after ground drawables and
