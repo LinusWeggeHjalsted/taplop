@@ -1178,13 +1178,22 @@ dumb (draw sprite + source rect). Two classes, with different state homes:
     (gated `!replaying`) - once per entity per level (the handler skips
     already-active entities). Skip dead entities at render time. See
     DESIGN → Animation.
-  - **Per-target stagger:** number anims stagger by their target - damage/
-    heal share the `last_number_start_by_entity` map on `SessionState`,
-    material numbers the `last_material_number_start_by_kind` array (the
+  - **Per-target stagger + travel fan:** the staggered kinds (damage/heal,
+    material numbers, item icons) stagger by their target - damage/heal
+    share the `number_queue_state_by_entity` map on `SessionState`,
+    material numbers the `material_number_queue_state_by_kind` array (the
     kind set is fixed, so a plain array beats a map), item icons the
-    `last_item_icon_start` scalar (every pickup anim shares the ONE
-    inventory-button anchor, so there is no target dimension).
-    `stampPendingAnims`
+    single `item_icon_queue_state` (every pickup anim shares the ONE
+    inventory-button anchor, so there is no target dimension). Each
+    queue's bookkeeping (`AnimQueueState`) also rolls a FAN INDEX:
+    consecutive queue members ride distinct travel rays - 0, +15, -15
+    degrees, cycling, the FIRST always the canonical direction (a lone
+    anim never bends) - stamped onto `ActiveAnim.fan_offset_degrees` and
+    rotated into the travel unit vector by the view (the start-point
+    selection stays on the unrotated direction). The stagger spaces a
+    stream in time, the fan in space; the fan index resets exactly where
+    the stagger window does (screen/world transition, the material
+    purge). `stampPendingAnims`
     (the frame-boundary drain, on SessionState) stamps `start_clock =
     max(animation_clock, last_for_target + 125ms)` so a same-entity
     multi-hit in one drain (e.g. Bash's attack+collision) or a same-kind
