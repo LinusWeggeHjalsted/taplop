@@ -879,12 +879,26 @@ pub fn handleEditorEvent(
             // Defensive against crafted logs: the slot must be in range and
             // only UTILITY skills may sit on the bar (the live path can't
             // produce a weapon skill here - the picker filters + validation
-            // rejects; see src/utility_skills.zig).
+            // rejects; see src/utility_skills.zig). A skill already on
+            // ANOTHER slot of this bar MOVES - swap with the target slot,
+            // the same conversion the live drag path performs - instead of
+            // duplicating it (one event, one undo step, covering both
+            // slots); a re-set of the slot's current skill is a no-op.
             if (set.slot_index >= types.utility_skill_count) return;
+            const template = editorEntityTemplate(editor, set.target) orelse return;
             if (set.value) |skill_id| {
                 if (!utility_skills.isUtilitySkill(skill_id)) return;
+                if (utility_skills.findUtilitySkillSlot(
+                    &template.equipped_utility_skills,
+                    skill_id,
+                )) |source_index| {
+                    if (source_index == set.slot_index) return; // already there
+                    const displaced = template.equipped_utility_skills[set.slot_index];
+                    template.equipped_utility_skills[set.slot_index] = skill_id;
+                    template.equipped_utility_skills[source_index] = displaced;
+                    return;
+                }
             }
-            const template = editorEntityTemplate(editor, set.target) orelse return;
             template.equipped_utility_skills[set.slot_index] = set.value;
         },
         // Entity layer edits (the enemy content's Layers section - the

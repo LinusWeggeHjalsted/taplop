@@ -5701,6 +5701,90 @@ test "editor utility-skill commit: set/clear via the wrapper, weapon skills and 
     try testing.expect(!any_set);
 }
 
+test "editor utility-skill commit: a duplicate skill swaps onto the slot, never duplicates" {
+    var backing = std.heap.ArenaAllocator.init(testing.allocator);
+    defer backing.deinit();
+    var harness = Harness.init(backing.allocator());
+
+    const entity_types = [_]types.EntityTypeDef{.{ .id = "Skeleton", .template = .{
+        .equipped_utility_skills = .{ null, .blink, null, .stone_form, null },
+    } }};
+    const levels = [_]types.EditorLevel{.{}};
+    var history = harness.newHistory(editorStateWith(.{
+        .levels = &levels,
+        .entity_types = &entity_types,
+        .active_tool = .{ .entity_type = 0 },
+    }));
+    runToIdle(&history);
+
+    // Slot 0 onto a bar already carrying blink on slot 1: the commit
+    // SWAPS (slot 0 gets blink, slot 1 gets slot 0's displaced null),
+    // one undo step covering both slots.
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .player_set_editor_entity_utility_skill = .{
+            .target = .{ .entity_type = 0 },
+            .slot_index = 0,
+            .value = .blink,
+        } },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    try testing.expectEqual(types.SkillId.blink, history.current_state.editor.?.entity_types[0].template.equipped_utility_skills[0]);
+    try testing.expectEqual(@as(?types.SkillId, null), history.current_state.editor.?.entity_types[0].template.equipped_utility_skills[1]);
+    try testing.expect(history.undo(event_handlers.processEvent));
+    try testing.expectEqual(
+        [types.utility_skill_count]?types.SkillId{ null, .blink, null, .stone_form, null },
+        history.current_state.editor.?.entity_types[0].template.equipped_utility_skills,
+    );
+
+    // A filled target slot keeps its displaced contents: committing
+    // blink onto slot 3 (stone_form) lands stone_form where blink was.
+    event_push.pushEvents(
+        &history.current_state,
+        &.{.{ .editor_event = .{ .editor_set_entity_utility_skill = .{
+            .target = .{ .entity_type = 0 },
+            .slot_index = 3,
+            .value = .blink,
+        } } }},
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    try testing.expectEqual(types.SkillId.blink, history.current_state.editor.?.entity_types[0].template.equipped_utility_skills[3]);
+    try testing.expectEqual(types.SkillId.stone_form, history.current_state.editor.?.entity_types[0].template.equipped_utility_skills[1]);
+
+    // The player loadout target follows the same conversion (the
+    // player wrapper forwards verbatim).
+    history.current_state.editor.?.player_def.template.equipped_utility_skills = .{ null, .blink, null, null, null };
+    event_push.pushPlayerAction(
+        &history.current_state,
+        .{ .player_set_editor_entity_utility_skill = .{
+            .target = .player_def,
+            .slot_index = 4,
+            .value = .blink,
+        } },
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    try testing.expectEqual(types.SkillId.blink, history.current_state.editor.?.player_def.template.equipped_utility_skills[4]);
+    try testing.expectEqual(@as(?types.SkillId, null), history.current_state.editor.?.player_def.template.equipped_utility_skills[1]);
+
+    // A re-set of the slot's own skill is a no-op (the live path closes
+    // without committing; crafted logs land here and change nothing).
+    const before = history.current_state.editor.?.player_def.template.equipped_utility_skills;
+    event_push.pushEvents(
+        &history.current_state,
+        &.{.{ .editor_event = .{ .editor_set_entity_utility_skill = .{
+            .target = .player_def,
+            .slot_index = 4,
+            .value = .blink,
+        } } }},
+        history.current_arena.allocator(),
+    );
+    runToIdle(&history);
+    try testing.expectEqual(before, history.current_state.editor.?.player_def.template.equipped_utility_skills);
+}
+
 test "skill picker interaction: open, assign, same-value no-op, None clears, dropdown stays live" {
     var backing = std.heap.ArenaAllocator.init(testing.allocator);
     defer backing.deinit();
