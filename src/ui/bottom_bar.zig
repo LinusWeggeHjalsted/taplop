@@ -48,13 +48,20 @@ const weapon_skills_width = 3 * slot_size;
 /// The utility-skills sub-bar width: five slots, packed flush (no gap).
 const utility_skills_width = 5 * slot_size;
 
+/// The number of occupied inventory slots - the inventory button's
+/// tooltip count.
+fn occupiedInventorySlotCount(inventory: types.Inventory) u32 {
+    var count: u32 = 0;
+    for (inventory.slots) |slot| {
+        if (slot != null) count += 1;
+    }
+    return count;
+}
+
 /// Every inventory slot occupied - the condition for the inventory
 /// button's full marker.
 fn inventoryIsFull(inventory: types.Inventory) bool {
-    for (inventory.slots) |slot| {
-        if (slot == null) return false;
-    }
-    return true;
+    return occupiedInventorySlotCount(inventory) == types.inventory_slot_count;
 }
 
 /// The bottom bar's layout rect: one horizontally-centered row anchored
@@ -132,12 +139,22 @@ pub fn buildBottomBar(
     };
     for (toggles) |toggle| {
         const cell = row.next(slot_size);
+        // The inventory button's header carries the item count (n/total,
+        // the total DERIVED from the slot-count constant, not hand-written).
+        const header_text: []const u8 = if (toggle.action == .toggle_inventory)
+            try std.fmt.allocPrint(
+                allocator,
+                "Inventory {d}/{d}",
+                .{ occupiedInventorySlotCount(player.inventory), types.inventory_slot_count },
+            )
+        else
+            toggle.label;
         try elements.append(allocator, .{ .button = .{
             .sprite_id = toggle.sprite,
             .screen_position = cell.position(),
             .action = toggle.action,
             .color = c_btn,
-            .tooltip = .{ .header = try spanRow(allocator, text(toggle.label)) },
+            .tooltip = .{ .header = try spanRow(allocator, text(header_text)) },
         } });
         if (toggle.action == .toggle_inventory and inventoryIsFull(player.inventory)) {
             try elements.append(allocator, .{
@@ -482,6 +499,19 @@ test "buildBottomBar: red outlined \"!\" on the inventory button while the inven
     };
     try std.testing.expect(inventory_button != null);
 
+    // The header carries the count (total DERIVED from the slot-count
+    // constant - the tooltip can't drift from a grid resize).
+    const full_header = try std.fmt.allocPrint(
+        allocator,
+        "Inventory {d}/{d}",
+        .{ types.inventory_slot_count, types.inventory_slot_count },
+    );
+    try std.testing.expectEqual(
+        @as(usize, 1),
+        inventory_button.?.tooltip.?.header.?.len,
+    );
+    try std.testing.expectEqualStrings(full_header, inventory_button.?.tooltip.?.header.?[0].text);
+
     // Exactly one "!" label, styled + placed per the marker contract.
     var marker_count: usize = 0;
     for (elements.items, 0..) |element, index| switch (element) {
@@ -504,7 +534,8 @@ test "buildBottomBar: red outlined \"!\" on the inventory button while the inven
     };
     try std.testing.expectEqual(@as(usize, 1), marker_count);
 
-    // One free slot: no label in the whole bar reads "!".
+    // One free slot: no label in the whole bar reads "!", and the header
+    // count reflects the vacancy.
     var not_full_slots = full_slots;
     not_full_slots[0] = null;
     const empty_marker_elements = try buildForInventory(
@@ -515,8 +546,21 @@ test "buildBottomBar: red outlined \"!\" on the inventory button while the inven
         &weapon_definitions,
         not_full_slots,
     );
+    var not_full_button: ?ui_element.Button = null;
     for (empty_marker_elements.items) |element| switch (element) {
         .text_label => |label| try std.testing.expect(!std.mem.eql(u8, label.text, "!")),
+        .button => |button| {
+            if (button.action == .toggle_inventory) not_full_button = button;
+        },
         else => {},
     };
+    const not_full_header = try std.fmt.allocPrint(
+        allocator,
+        "Inventory {d}/{d}",
+        .{ types.inventory_slot_count - 1, types.inventory_slot_count },
+    );
+    try std.testing.expectEqualStrings(
+        not_full_header,
+        not_full_button.?.tooltip.?.header.?[0].text,
+    );
 }
